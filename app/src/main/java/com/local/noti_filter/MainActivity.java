@@ -246,7 +246,11 @@ public final class MainActivity extends Activity {
         boolean connected = granted && FilterService.isConnected();
         // Granted in Settings is not the same as bound: the system can leave the listener
         // unbound after updates, so show that state separately and ask for a rebind.
-        if (granted && !connected) FilterService.requestReconnect(this);
+        if (granted && !connected) {
+            FilterService.requestReconnect(this);
+            // Binding usually completes within seconds (e.g. right after an update); refresh then.
+            scheduleConnectionRefresh(root, 0);
+        }
         TextView accessStatus = text(connected ? "●  알림 접근 허용됨 · 필터 동작 중"
                         : granted ? "●  알림 접근은 허용됐지만 필터 연결 대기 중 · 눌러서 다시 연결"
                         : "●  알림 접근 권한 필요 · 설정에서 확인", 13,
@@ -1313,6 +1317,16 @@ public final class MainActivity extends Activity {
             final int result = count;
             MAIN.post(() -> done.accept(result));
         });
+    }
+
+    private void scheduleConnectionRefresh(LinearLayout renderedRoot, int attempt) {
+        if (attempt >= 10) return;
+        renderedRoot.postDelayed(() -> {
+            // Stop once this screen was rebuilt, closed, or the listener connected.
+            if (root != renderedRoot || isFinishing() || isDestroyed()) return;
+            if (FilterService.isConnected()) render();
+            else scheduleConnectionRefresh(renderedRoot, attempt + 1);
+        }, 1000);
     }
 
     private void showScanResult(int count) {
