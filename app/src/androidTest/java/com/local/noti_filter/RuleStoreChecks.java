@@ -9,10 +9,13 @@ import java.util.List;
 
 /** Real Android JSON/preferences semantics; never runs against the installed user package. */
 final class RuleStoreChecks {
+    private static final String BACKUP = "rules_unreadable_backup";
     static String run(Context context) throws Exception {
         SharedPreferences prefs = context.getSharedPreferences("filter_rules", Context.MODE_PRIVATE);
         boolean hadRules = prefs.contains("rules");
         String before = prefs.getString("rules", "[]");
+        boolean hadBackup = prefs.contains(BACKUP);
+        String backupBefore = prefs.getString(BACKUP, null);
         RuleStore ui = new RuleStore(context), service = new RuleStore(context);
         int rejected = 0;
         List<String> failures = new ArrayList<>();
@@ -55,7 +58,13 @@ final class RuleStoreChecks {
             expected.add(new Rule(3, "", "모든 앱", "disabled", false));
             expected.add(new Rule(4, "", "모든 앱", "event", true));
             expected.add(new Rule(5, "com.example.exact", "EXACT APP", "only this", true, false, true));
+            // The last fixture is malformed: the UI must see that, and saving keeps the original.
+            if (!ui.hasUnreadableRules()) throw new AssertionError("Unreadable rules not reported");
+            String unreadable = prefs.getString("rules", "");
+            prefs.edit().remove(BACKUP).commit();
             ui.save(expected);
+            if (!unreadable.equals(prefs.getString(BACKUP, null)) || ui.hasUnreadableRules())
+                throw new AssertionError("Unreadable rules overwritten without a preserved original");
             List<Rule> loaded = service.load();
             if (loaded.size() != 5 || !loaded.get(0).packageName.equals("com.example.scope")
                     || !loaded.get(1).packageName.isEmpty() || loaded.get(2).enabled
@@ -76,9 +85,10 @@ final class RuleStoreChecks {
             if (RuleMatcher.matches(service.load(), "com.example.scope", "coupon"))
                 throw new AssertionError("Service cache ignored updated UI preferences");
             if (!failures.isEmpty()) throw new AssertionError("Unsafe persisted rules accepted: " + failures);
-            return "PASS rule-store: 13 malformed records rejected without rewriting preferences; valid save/load, scoped/global/disabled and semicolon AND matching, cross-instance cache refresh and defensive copies\n";
+            return "PASS rule-store: 13 malformed records rejected without rewriting preferences; valid save/load, scoped/global/disabled and semicolon AND matching, cross-instance cache refresh and defensive copies; unreadable original preserved on save\n";
         } finally {
             SharedPreferences.Editor restore = prefs.edit();
+            if (hadBackup) restore.putString(BACKUP, backupBefore); else restore.remove(BACKUP);
             if (hadRules) restore.putString("rules", before); else restore.remove("rules");
             if (!restore.commit() || prefs.contains("rules") != hadRules
                     || (hadRules && !before.equals(prefs.getString("rules", ""))))

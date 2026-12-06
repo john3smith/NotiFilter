@@ -20,8 +20,10 @@ public final class RuleStore {
     // UI and service hold separate stores over one process-wide preferences file.
     private static final Object MIGRATION_LOCK = new Object();
     private final SharedPreferences prefs;
+    private static final String KEY_CORRUPT_BACKUP = "rules_unreadable_backup";
     private String cachedJson;
     private List<Rule> cachedRules;
+    private boolean cachedCorrupt;
 
     public RuleStore(Context context) {
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -38,10 +40,34 @@ public final class RuleStore {
         }
         String encoded = prefs.getString(KEY_RULES, "[]");
         if (encoded.equals(cachedJson) && cachedRules != null) return new ArrayList<>(cachedRules);
-        List<Rule> result = parse(encoded);
+        List<Rule> result;
+        try {
+            result = parseStrict(encoded);
+            cachedCorrupt = false;
+        } catch (JSONException invalid) {
+            // An invalid local record must never cause unrelated notifications to be removed.
+            result = new ArrayList<>();
+            cachedCorrupt = true;
+        }
         cachedJson = encoded;
         cachedRules = new ArrayList<>(result);
         return result;
+    }
+
+    /** True when the saved rules could not be read; the UI warns before anything overwrites them. */
+    public synchronized boolean hasUnreadableRules() {
+        load();
+        return cachedCorrupt;
+    }
+
+    /** True when an unreadable rule record was preserved before being replaced. */
+    public boolean hasCorruptBackup() { return prefs.contains(KEY_CORRUPT_BACKUP); }
+
+    /** Unique id that never collides with an existing rule, even within the same millisecond. */
+    static long nextId(List<Rule> rules, long now) {
+        long next = now;
+        if (rules != null) for (Rule rule : rules) if (rule.id >= next) next = rule.id + 1;
+        return next;
     }
 
     /** Rewrites legacy ","/";" rules once; rules and format version are committed together. */
@@ -62,15 +88,6 @@ public final class RuleStore {
         // file is still intact there and the deterministic migration reruns in the next process.
         prefs.edit().putString(KEY_RULES, encode(RuleMigration.fromLegacy(legacy)))
                 .putInt(KEY_FORMAT, CURRENT_FORMAT).commit();
-    }
-
-    private static List<Rule> parse(String encoded) {
-        try {
-            return parseStrict(encoded);
-        } catch (JSONException ignored) {
-            // An invalid local record must never cause unrelated notifications to be removed.
-            return new ArrayList<>();
-        }
     }
 
     private static List<Rule> parseStrict(String encoded) throws JSONException {
@@ -97,8 +114,18 @@ public final class RuleStore {
         return result;
     }
 
-    public void save(List<Rule> rules) {
-        prefs.edit().putString(KEY_RULES, encode(rules)).putInt(KEY_FORMAT, CURRENT_FORMAT).apply();
+    public synchronized void save(List<Rule> rules) {
+        SharedPreferences.Editor editor = prefs.edit();
+        String previous = prefs.getString(KEY_RULES, null);
+        if (previous != null && !prefs.contains(KEY_CORRUPT_BACKUP)) {
+            try {
+                parseStrict(previous);
+            } catch (JSONException unreadable) {
+                // Keep the unreadable original instead of silently replacing it with the new list.
+                editor.putString(KEY_CORRUPT_BACKUP, previous);
+            }
+        }
+        editor.putString(KEY_RULES, encode(rules)).putInt(KEY_FORMAT, CURRENT_FORMAT).apply();
     }
 
     private static String encode(List<Rule> rules) {

@@ -28,4 +28,6 @@
     <item name="background_mode_fit" type="id" />
     <item name="settings_frame_transparency" type="id" />
     <item name="settings_button_transparency" type="id" />
+    <item name="access_status" type="id" />
+    <item name="rules_unreadable" type="id" />
 </resources>

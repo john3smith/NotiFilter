@@ -37,12 +37,28 @@ public final class FilterService extends NotificationListenerService {
 
     @Override public void onListenerDisconnected() {
         pending.clear();
-        connected.clear();
+        // Only clear our own registration; a newer instance may already be connected.
+        if (connected.get() == this) connected = new WeakReference<>(null);
         super.onListenerDisconnected();
+        // The system may unbind the listener (e.g. after an app update or memory pressure)
+        // without rebinding it; ask for a rebind so filtering resumes while access is granted.
+        requestReconnect(this);
+    }
+
+    /** Listener is bound and receiving callbacks, not merely granted in Settings. */
+    public static boolean isConnected() { return connected.get() != null; }
+
+    /** Requests a rebind; harmless when access is not granted or the listener is already bound. */
+    public static void requestReconnect(android.content.Context context) {
+        try {
+            requestRebind(new android.content.ComponentName(context, FilterService.class));
+        } catch (RuntimeException unavailable) {
+            // Access revoked or system unavailable; the UI keeps reporting the disconnected state.
+        }
     }
 
     @Override public void onDestroy() {
-        if (connected.get() == this) connected.clear();
+        if (connected.get() == this) connected = new WeakReference<>(null);
         pending.clear();
         super.onDestroy();
     }
@@ -219,25 +235,62 @@ public final class FilterService extends NotificationListenerService {
                     extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
                     extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES),
                     extras.getCharSequence(Notification.EXTRA_SUB_TEXT),
-                    extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+                    extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT),
+                    messagingTexts(extras));
         } catch (RuntimeException malformed) { return ""; }
+    }
+
+    /** MessagingStyle bodies; some chat apps leave EXTRA_TEXT empty and only fill these. */
+    private static CharSequence[] messagingTexts(Bundle extras) {
+        android.os.Parcelable[] messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+        if (messages == null || messages.length == 0) return null;
+        java.util.ArrayList<CharSequence> result = new java.util.ArrayList<>();
+        for (android.os.Parcelable item : messages) {
+            if (!(item instanceof Bundle)) continue;
+            Bundle message = (Bundle) item;
+            CharSequence text = message.getCharSequence("text");
+            if (text == null) continue;
+            CharSequence sender = message.getCharSequence("sender");
+            result.add(sender == null || sender.length() == 0 ? text : sender + ": " + text);
+        }
+        return result.isEmpty() ? null : result.toArray(new CharSequence[0]);
     }
 
     static String extractText(CharSequence title, CharSequence titleBig, CharSequence body,
                               CharSequence bigText, CharSequence[] lines,
                               CharSequence subText, CharSequence summaryText) {
+        return extractText(title, titleBig, body, bigText, lines, subText, summaryText, null);
+    }
+
+    static String extractText(CharSequence title, CharSequence titleBig, CharSequence body,
+                              CharSequence bigText, CharSequence[] lines,
+                              CharSequence subText, CharSequence summaryText,
+                              CharSequence[] messages) {
         StringBuilder text = new StringBuilder();
         append(text, title);
         append(text, titleBig);
         append(text, body);
         append(text, bigText);
-        if (lines != null) for (CharSequence line : lines) append(text, line);
+        boolean hasBody = !isBlank(body) || !isBlank(bigText);
+        if (lines != null) for (CharSequence line : lines) {
+            append(text, line);
+            if (!isBlank(line)) hasBody = true;
+        }
+        // Only fall back to conversation messages when no body exists, so text (and exact rules
+        // saved from it) stays identical for notifications that already provide a body.
+        if (!hasBody && messages != null) for (CharSequence message : messages) append(text, message);
         append(text, subText);
         append(text, summaryText);
         // Expanded notifications often repeat the compact body; display it once.
+        // CRLF/CR must split the same way as LF or duplicated lines survive with a trailing '\r'.
         LinkedHashSet<String> unique = new LinkedHashSet<>();
-        for (String part : text.toString().split("\\n")) if (!part.isEmpty()) unique.add(part);
+        for (String part : Rule.normalizeLineEndings(text.toString()).split("\\n"))
+            if (!part.isEmpty()) unique.add(part);
         return String.join("\n", unique);
+    }
+
+    private static boolean isBlank(CharSequence value) {
+        return value == null || RuleExpression.isBlank(value.toString());
     }
 
     private static void append(StringBuilder out, CharSequence value) {
