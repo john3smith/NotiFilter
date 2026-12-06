@@ -26,6 +26,7 @@ public final class HistoryStore extends SQLiteOpenHelper {
     // The INTEGER PRIMARY KEY permits a range delete below the retained boundary.
     static final String RETAIN_LATEST_SQL = "DELETE FROM history WHERE id < "
             + "(SELECT id FROM history ORDER BY id DESC LIMIT 1 OFFSET 999)";
+    static final String UNREADABLE_CONTENT = "(손상되어 내용을 읽을 수 없는 기록)";
     private static HistoryStore instance;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -106,15 +107,30 @@ public final class HistoryStore extends SQLiteOpenHelper {
             if (!current.getAsBoolean()) return;
             List<Entry> entries = new ArrayList<>();
             try (Cursor cursor = getReadableDatabase().query("history", null, null, null, null, null, "id DESC", "1000")) {
+                int unreadable = 0;
                 while (cursor.moveToNext()) {
                     if (!current.getAsBoolean()) return;
                     byte[] icon = cursor.getBlob(cursor.getColumnIndexOrThrow("icon"));
+                    String content;
+                    try {
+                        content = HistoryCipher.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("content")));
+                    } catch (RuntimeException damaged) {
+                        // One damaged row must not hide the rest of the history.
+                        content = UNREADABLE_CONTENT;
+                        unreadable++;
+                    }
+                    android.graphics.Bitmap bitmap = null;
+                    try {
+                        if (icon != null) bitmap = BitmapFactory.decodeByteArray(icon, 0, icon.length);
+                    } catch (RuntimeException badIcon) { bitmap = null; }
                     entries.add(new Entry(cursor.getLong(cursor.getColumnIndexOrThrow("removed_at")),
                             cursor.getString(cursor.getColumnIndexOrThrow("package_name")),
                             cursor.getString(cursor.getColumnIndexOrThrow("app_name")),
-                            HistoryCipher.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("content"))),
-                            icon == null ? null : BitmapFactory.decodeByteArray(icon, 0, icon.length)));
+                            content, bitmap));
                 }
+                // Every row failing means the key itself is unavailable: report a load failure.
+                if (unreadable > 0 && unreadable == entries.size())
+                    throw new IllegalStateException("History key unavailable");
                 MAIN.post(() -> { if (current.getAsBoolean()) success.accept(entries); });
             } catch (RuntimeException error) {
                 Log.w("NotiFilter", "History load failed: " + error.getClass().getSimpleName());

@@ -243,11 +243,41 @@ public final class MainActivity extends Activity {
         root.addView(subtitle, sp);
 
         boolean granted = hasAccess();
-        TextView accessStatus = text(granted ? "●  알림 접근 허용됨" : "●  알림 접근 권한 필요 · 설정에서 확인", 13,
-                granted ? Color.rgb(24, 137, 84) : Color.rgb(196, 107, 15), true);
+        boolean connected = granted && FilterService.isConnected();
+        // Granted in Settings is not the same as bound: the system can leave the listener
+        // unbound after updates, so show that state separately and ask for a rebind.
+        if (granted && !connected) FilterService.requestReconnect(this);
+        TextView accessStatus = text(connected ? "●  알림 접근 허용됨 · 필터 동작 중"
+                        : granted ? "●  알림 접근은 허용됐지만 필터 연결 대기 중 · 눌러서 다시 연결"
+                        : "●  알림 접근 권한 필요 · 설정에서 확인", 13,
+                connected ? Color.rgb(24, 137, 84) : Color.rgb(196, 107, 15), true);
+        accessStatus.setId(R.id.access_status);
+        if (!connected) {
+            accessStatus.setMinHeight(dp(48));
+            accessStatus.setGravity(Gravity.CENTER_VERTICAL);
+            accessStatus.setOnClickListener(v -> {
+                if (hasAccess()) {
+                    FilterService.requestReconnect(this);
+                    Toast.makeText(this, "필터 다시 연결을 요청했습니다. 잠시 후 상태가 갱신됩니다.",
+                            Toast.LENGTH_LONG).show();
+                    v.postDelayed(() -> { if (!isFinishing() && !isDestroyed()) render(); }, 1500);
+                } else {
+                    startActivity(new Intent(this, SettingsActivity.class));
+                }
+            });
+        }
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
         statusParams.bottomMargin = dp(18);
         root.addView(accessStatus, statusParams);
+        if (store.hasUnreadableRules()) {
+            TextView corrupt = text("저장된 규칙을 읽을 수 없어 현재 어떤 알림도 숨기지 않습니다. "
+                    + "새 규칙을 저장하면 읽을 수 없던 원본은 앱 안에 따로 보존됩니다.", 13,
+                    Color.rgb(193, 60, 60), true);
+            corrupt.setId(R.id.rules_unreadable);
+            LinearLayout.LayoutParams corruptParams = new LinearLayout.LayoutParams(-1, -2);
+            corruptParams.bottomMargin = dp(18);
+            root.addView(corrupt, corruptParams);
+        }
 
         LinearLayout control = card();
         LinearLayout controlRow = new LinearLayout(this);
@@ -262,7 +292,7 @@ public final class MainActivity extends Activity {
         paused.setContentDescription("필터 일시정지");
         paused.setOnCheckedChangeListener((view, checked) -> {
             store.setPaused(checked);
-            if (!checked) showScanResult(FilterService.clearExistingForEnabledRules());
+            if (!checked) scanInBackground(FilterService::clearExistingForEnabledRules, this::showScanResult);
         });
         Button history = screenButton("알림 처리 이력", false);
         LinearLayout.LayoutParams historyParams = new LinearLayout.LayoutParams(-1, -2);
@@ -782,7 +812,10 @@ public final class MainActivity extends Activity {
             List<Rule> rules = store.load();
             for (int i = 0; i < rules.size(); i++) if (rules.get(i).id == rule.id) rules.set(i, rule.withEnabled(value));
             store.save(rules);
-            if (value) showScanResult(FilterService.clearExistingForNewRule(rule.withEnabled(true)));
+            if (value) {
+                Rule enabledRule = rule.withEnabled(true);
+                scanInBackground(() -> FilterService.clearExistingForNewRule(enabledRule), this::showScanResult);
+            }
         });
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END);
@@ -840,6 +873,7 @@ public final class MainActivity extends Activity {
         final boolean initialExact = editing && original.exact;
         List<AppOption> apps = installedApps();
         final AppOption[] selected = {apps.get(0)};
+        final boolean[] blankConfirmed = {false};
         if (editing && !original.packageName.isEmpty()) {
             // Retain the scope even if the app was uninstalled or has no launcher.
             selected[0] = new AppOption(original.packageName,
@@ -1011,6 +1045,26 @@ public final class MainActivity extends Activity {
                     phrase.setError("세미콜론(;) 앞뒤에 문구를 입력해 주세요. 빈 조건은 사용할 수 없습니다.");
                     return;
                 }
+                boolean unchangedBlank = editing && original.matchBlank
+                        && original.packageName.equals(selected[0].packageName);
+                if (blank && !unchangedBlank && !blankConfirmed[0]) {
+                    // An accidental empty save would hide every text-less notification of the
+                    // target (or of all apps), so require an explicit confirmation first.
+                    String target = selected[0].packageName.isEmpty() ? "모든 앱" : selected[0].label;
+                    AlertDialog confirm = ModernDialog.builder(this, "문구 없이 저장할까요?", null)
+                            .setView(ModernDialog.messageBody(this, "문구를 비워 두면 " + target
+                                    + "에서 제목·본문이 전혀 없는 알림을 모두 숨깁니다."
+                                    + (selected[0].packageName.isEmpty()
+                                    ? "\n\n대상이 ‘모든 앱’이라 모든 앱의 문구 없는 알림이 숨겨집니다." : "")))
+                            .setNegativeButton("취소", null)
+                            .setPositiveButton("문구 없이 저장", (d, w) -> {
+                                if (addRuleDialog != dialog || !dialog.isShowing()) return;
+                                blankConfirmed[0] = true;
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                            }).create();
+                    ModernDialog.show(confirm, true);
+                    return;
+                }
                 List<Rule> rules = store.load();
                 Rule savedRule;
                 if (editing) {
@@ -1029,20 +1083,25 @@ public final class MainActivity extends Activity {
                             literalMode, exactMode, notificationKey, blank);
                     rules.set(index, savedRule);
                 } else {
-                    savedRule = new Rule(System.currentTimeMillis(), selected[0].packageName,
+                    savedRule = new Rule(RuleStore.nextId(rules, System.currentTimeMillis()), selected[0].packageName,
                             selected[0].label, blank ? "" : value, true, false, exactMode, null, blank);
                     rules.add(savedRule);
                 }
                 store.save(rules);
                 dialog.dismiss();
-                int existing = savedRule.enabled ? FilterService.clearExistingForNewRule(savedRule) : 0;
                 expandedApps.add(savedRule.packageName);
                 String result = editing ? "규칙 수정됨" : "규칙 추가됨";
-                String message = !savedRule.enabled ? result + " · 비활성 상태 유지"
-                        : existing < 0 ? result + " · 기존 알림 확인에는 알림 접근이 필요합니다"
-                        : result + " · 기존 알림 " + existing + "개 숨김 요청";
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                 render();
+                if (!savedRule.enabled) {
+                    Toast.makeText(this, result + " · 비활성 상태 유지", Toast.LENGTH_LONG).show();
+                } else {
+                    Rule scanRule = savedRule;
+                    scanInBackground(() -> FilterService.clearExistingForNewRule(scanRule), existing ->
+                            Toast.makeText(getApplicationContext(), existing < 0
+                                    ? result + " · 기존 알림 확인에는 알림 접근이 필요합니다"
+                                    : result + " · 기존 알림 " + existing + "개 숨김 요청",
+                                    Toast.LENGTH_LONG).show());
+                }
             });
         });
         dialog.show();
@@ -1094,19 +1153,33 @@ public final class MainActivity extends Activity {
             @Override public long getItemId(int position) { return position; }
             @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
                 FilterService.ActiveNotification item = getItem(position);
-                LinearLayout row = new LinearLayout(MainActivity.this);
-                row.setOrientation(LinearLayout.VERTICAL);
-                row.setMinimumHeight(dp(64));
-                row.setPadding(dp(14), dp(12), dp(14), dp(12));
-                row.setBackground(ModernDialog.outlinedRipple(MainActivity.this,
-                        0x1A2563EB, ModernDialog.SURFACE_MUTED, ModernDialog.BORDER, 1f, 14));
-                row.addView(text(item.appName, 15, ModernDialog.INK, true), new LinearLayout.LayoutParams(-1, -2));
-                TextView pkgView = text(item.packageName, 11, ModernDialog.HINT, false);
-                row.addView(pkgView, new LinearLayout.LayoutParams(-1, -2));
-                TextView body = text(item.hasText() ? item.text : "문구 없음 · 정확히 같은 알람만 제거",
-                        13, item.hasText() ? ModernDialog.BODY : ModernDialog.MUTED, false);
-                body.setPadding(0, dp(6), 0, 0);
-                row.addView(body, new LinearLayout.LayoutParams(-1, -2));
+                LinearLayout row;
+                TextView name, pkgView, body;
+                if (recycled instanceof LinearLayout && ((LinearLayout) recycled).getChildCount() == 3) {
+                    // Reuse rows so large notification lists scroll without rebuilding views.
+                    row = (LinearLayout) recycled;
+                    name = (TextView) row.getChildAt(0);
+                    pkgView = (TextView) row.getChildAt(1);
+                    body = (TextView) row.getChildAt(2);
+                } else {
+                    row = new LinearLayout(MainActivity.this);
+                    row.setOrientation(LinearLayout.VERTICAL);
+                    row.setMinimumHeight(dp(64));
+                    row.setPadding(dp(14), dp(12), dp(14), dp(12));
+                    row.setBackground(ModernDialog.outlinedRipple(MainActivity.this,
+                            0x1A2563EB, ModernDialog.SURFACE_MUTED, ModernDialog.BORDER, 1f, 14));
+                    name = text("", 15, ModernDialog.INK, true);
+                    row.addView(name, new LinearLayout.LayoutParams(-1, -2));
+                    pkgView = text("", 11, ModernDialog.HINT, false);
+                    row.addView(pkgView, new LinearLayout.LayoutParams(-1, -2));
+                    body = text("", 13, ModernDialog.BODY, false);
+                    body.setPadding(0, dp(6), 0, 0);
+                    row.addView(body, new LinearLayout.LayoutParams(-1, -2));
+                }
+                name.setText(item.appName);
+                pkgView.setText(item.packageName);
+                body.setText(item.hasText() ? item.text : "문구 없음 · 정확히 같은 알람만 제거");
+                body.setTextColor(item.hasText() ? ModernDialog.BODY : ModernDialog.MUTED);
                 return row;
             }
         };
@@ -1165,8 +1238,7 @@ public final class MainActivity extends Activity {
             FilterService.ActiveNotification item = items.get(position);
             list.setEnabled(false);
             List<Rule> rules = store.load();
-            long nextId = System.currentTimeMillis();
-            for (Rule rule : rules) if (rule.id >= nextId) nextId = rule.id + 1;
+            long nextId = RuleStore.nextId(rules, System.currentTimeMillis());
             boolean hasText = item.hasText();
             if (!hasText) exactCheck.setChecked(true);
             boolean exactOnly = exactCheck.isChecked();
@@ -1177,11 +1249,13 @@ public final class MainActivity extends Activity {
             expandedApps.add(saved.packageName);
             dialog.dismiss();
             render();
-            int count = FilterService.applyCurrentNotificationRuleOnce(saved);
-            String message = count < 0 ? "규칙 추가됨 · 1회 적용하려면 알림 접근 연결을 확인해 주세요"
-                    : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 숨김 요청";
-            if (store.isPaused()) message += " · 일시정지 유지";
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            boolean pausedNow = store.isPaused();
+            scanInBackground(() -> FilterService.applyCurrentNotificationRuleOnce(saved), count -> {
+                String message = count < 0 ? "규칙 추가됨 · 1회 적용하려면 알림 접근 연결을 확인해 주세요"
+                        : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 숨김 요청";
+                if (pausedNow) message += " · 일시정지 유지";
+                Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
+            });
         });
         dialog.setOnShowListener(ignored -> {
             ModernDialog.styleButtons(dialog, false);
@@ -1225,8 +1299,24 @@ public final class MainActivity extends Activity {
 
     private interface AppSelection { void select(AppOption option); }
 
+    // Shared across activity instances so a scan requested just before leaving still runs.
+    private static final java.util.concurrent.ExecutorService SCANNER =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** Runs a listener binder scan off the UI thread; the result toast uses the app context. */
+    private void scanInBackground(java.util.function.IntSupplier scan, java.util.function.IntConsumer done) {
+        SCANNER.execute(() -> {
+            int count;
+            try { count = scan.getAsInt(); }
+            catch (RuntimeException unavailable) { count = -1; }
+            final int result = count;
+            MAIN.post(() -> done.accept(result));
+        });
+    }
+
     private void showScanResult(int count) {
-        Toast.makeText(this, count < 0 ? "기존 알림을 검사하려면 알림 접근 연결이 필요합니다."
+        Toast.makeText(getApplicationContext(), count < 0 ? "기존 알림을 검사하려면 알림 접근 연결이 필요합니다."
                 : "기존 알림 " + count + "개 숨김 요청 · 실제 숨김 확인 후 이력에 기록합니다.", Toast.LENGTH_LONG).show();
     }
 
