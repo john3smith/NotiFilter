@@ -22,12 +22,13 @@ import java.util.function.BooleanSupplier;
 
 /** Private, bounded history. All database and icon decoding work is off the UI thread. */
 public final class HistoryStore extends SQLiteOpenHelper {
-    // Missing boundary (fewer than 1000 rows) is NULL, so no rows are deleted.
+    /** Newest rows kept on disk; the history screen shows all of them. */
+    static final int RETAINED = 100;
+    static final int DISPLAY_LIMIT = RETAINED;
+    // Missing boundary (fewer than RETAINED rows) is NULL, so no rows are deleted.
     // The INTEGER PRIMARY KEY permits a range delete below the retained boundary.
     static final String RETAIN_LATEST_SQL = "DELETE FROM history WHERE id < "
-            + "(SELECT id FROM history ORDER BY id DESC LIMIT 1 OFFSET 999)";
-    /** The history screen shows only the newest entries; storage keeps its own bound. */
-    static final int DISPLAY_LIMIT = 100;
+            + "(SELECT id FROM history ORDER BY id DESC LIMIT 1 OFFSET " + (RETAINED - 1) + ")";
     static final String UNREADABLE_CONTENT = "(손상되어 내용을 읽을 수 없는 기록)";
     private static HistoryStore instance;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
@@ -45,6 +46,12 @@ public final class HistoryStore extends SQLiteOpenHelper {
     }
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, removed_at INTEGER NOT NULL, package_name TEXT NOT NULL, app_name TEXT NOT NULL, content TEXT NOT NULL, icon BLOB)");
+    }
+    @Override public void onOpen(SQLiteDatabase db) {
+        // Trim rows kept under an older, larger bound without waiting for the next record.
+        if (db.isReadOnly()) return;
+        try { db.execSQL(RETAIN_LATEST_SQL); }
+        catch (RuntimeException error) { Log.w("NotiFilter", "History trim failed"); }
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) {

@@ -432,3 +432,7 @@
 
 - The history screen now loads only the newest 100 entries (HistoryStore.DISPLAY_LIMIT) instead of 1000, and its caption reads "최근 100개". Storage retention (newest 1000 rows, encrypted) is unchanged, so no existing history is deleted. Version 1.0.37 (38).
 - 42 unit tests passed. Signed with the existing lineage (API 26-36 verified). Regular emulator update via install -r kept the app ID and first-install time; the history caption was observed. The emulator had no history rows, so the 100-row cut-off itself was not observed with data.
+## Direct feature request - history retention 100 and faster loading - 2026-12-09
+
+- Storage retention reduced from 1000 to 100 rows (HistoryStore.RETAINED); rows above the bound left by older versions are trimmed when the database opens. Privacy notices and guides updated to 100. HistoryRetentionChecks now use the retained constant.
+- History loading reused the Android Keystore lookup per row; the key handle (no key material) is now cached and dropped after any cipher failure. Version 1.0.38 (39).
