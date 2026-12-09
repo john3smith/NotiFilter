@@ -50,7 +50,7 @@ public final class HistoryActivity extends Activity {
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
         statusParams.topMargin = dp(8);
         root.addView(status, statusParams);
-        TextView meta = label("처리 확인 시간 · 최근 1,000개 · 이전 버전 기록 포함", 12, false);
+        TextView meta = label("처리 확인 시간 · 최근 100개 · 이전 버전 기록 포함", 12, false);
         meta.setTextColor(ModernDialog.MUTED);
         LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
         metaParams.topMargin = dp(2);
