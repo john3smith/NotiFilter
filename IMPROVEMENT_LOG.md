@@ -427,3 +427,8 @@
 - Cleanup restored original isolated preferences/database bytes, listener permissions and display/font settings; synthetic notifications and temporary device files removed. Unrelated notifications/data preserved. Empty-list UI implemented but not forced by deleting unrelated notifications.
 - Established signing lineage, API 26/28/32/33/35/36 signature checks, alignment, non-debuggable/non-testOnly package/version and credential-file exclusions passed. Signed APK: NotiFilter-v1.0.20.apk, 62,140 bytes, SHA-256 c56047f0a39be6c1c070b6b31590cf18958503258a74968fdf79fac62b03151f. Regular emulator production update via install -r retained app ID and first-install time; pulled installed bytes equal the signed APK and new button renders. This does not claim physical-phone installation or a new full legal/security audit.
 - Source/Release/LAN publication uses the matching existing public repository, protected-main PR checks and existing approved LAN allowlist service. Delivery receipts retain exact commits/asset metadata and full-download SHA-256. No historical assets overwritten and no recursive plan/queue/approval changed.
+
+## Direct feature request - history display limit - 2026-12-09
+
+- The history screen now loads only the newest 100 entries (HistoryStore.DISPLAY_LIMIT) instead of 1000, and its caption reads "최근 100개". Storage retention (newest 1000 rows, encrypted) is unchanged, so no existing history is deleted. Version 1.0.37 (38).
+- 42 unit tests passed. Signed with the existing lineage (API 26-36 verified). Regular emulator update via install -r kept the app ID and first-install time; the history caption was observed. The emulator had no history rows, so the 100-row cut-off itself was not observed with data.

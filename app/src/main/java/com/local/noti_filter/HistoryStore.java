@@ -26,6 +26,8 @@ public final class HistoryStore extends SQLiteOpenHelper {
     // The INTEGER PRIMARY KEY permits a range delete below the retained boundary.
     static final String RETAIN_LATEST_SQL = "DELETE FROM history WHERE id < "
             + "(SELECT id FROM history ORDER BY id DESC LIMIT 1 OFFSET 999)";
+    /** The history screen shows only the newest entries; storage keeps its own bound. */
+    static final int DISPLAY_LIMIT = 100;
     static final String UNREADABLE_CONTENT = "(손상되어 내용을 읽을 수 없는 기록)";
     private static HistoryStore instance;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
@@ -106,7 +108,7 @@ public final class HistoryStore extends SQLiteOpenHelper {
             // Superseded requests must not delay history writes with obsolete reads.
             if (!current.getAsBoolean()) return;
             List<Entry> entries = new ArrayList<>();
-            try (Cursor cursor = getReadableDatabase().query("history", null, null, null, null, null, "id DESC", "1000")) {
+            try (Cursor cursor = getReadableDatabase().query("history", null, null, null, null, null, "id DESC", Integer.toString(DISPLAY_LIMIT))) {
                 int unreadable = 0;
                 while (cursor.moveToNext()) {
                     if (!current.getAsBoolean()) return;
