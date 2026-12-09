@@ -11,8 +11,9 @@ import java.util.Locale;
 
 /** Synthetic database only: does not open or change the application's history. */
 final class HistoryRetentionChecks {
-    private static final String OLD = "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT 1000)";
+    private static final String OLD = "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT " + HistoryStore.RETAINED + ")";
     private static final String NEW = HistoryStore.RETAIN_LATEST_SQL;
+    private static final int R = HistoryStore.RETAINED;
     private static SQLiteDatabase open(File file) {
         SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(file, null);
         try(Cursor c=db.rawQuery("PRAGMA secure_delete=ON",null)) {
@@ -44,18 +45,18 @@ final class HistoryRetentionChecks {
         File b=File.createTempFile("retention-after-",".db",context.getCacheDir());
         StringBuilder report=new StringBuilder();
         try(SQLiteDatabase oldDb=open(a);SQLiteDatabase newDb=open(b)) {
-            for(int rows:new int[]{0,1,999,1000,1001,1300}) {
+            for(int rows:new int[]{0,1,R-1,R,R+1,R+300}) {
                 oldDb.execSQL("DELETE FROM history");newDb.execSQL("DELETE FROM history");
                 fill(oldDb,rows);fill(newDb,rows);
                 oldDb.execSQL(OLD);newDb.execSQL(NEW);
                 check(ids(oldDb).equals(ids(newDb)),"Different retained IDs at "+rows);
-                check(count(newDb)==Math.min(1000,rows),"Wrong retained count");
+                check(count(newDb)==Math.min(R,rows),"Wrong retained count");
             }
-            // Gaps in IDs and a larger backlog must still retain the newest 1000 rows.
+            // Gaps in IDs and a larger backlog must still retain the newest retained rows.
             fill(oldDb,1600);fill(newDb,1600);
             oldDb.execSQL("DELETE FROM history WHERE id%3=0");newDb.execSQL("DELETE FROM history WHERE id%3=0");
             oldDb.execSQL(OLD);newDb.execSQL(NEW);
-            check(ids(oldDb).equals(ids(newDb)) && count(newDb)==1000,"ID gap regression");
+            check(ids(oldDb).equals(ids(newDb)) && count(newDb)==R,"ID gap regression");
             String before=ids(newDb);
             newDb.beginTransaction();
             try {newDb.execSQL("INSERT INTO history(content) VALUES ('rollback')");newDb.execSQL(NEW);}
@@ -76,7 +77,7 @@ final class HistoryRetentionChecks {
             }
             Arrays.sort(oldTimes);Arrays.sort(newTimes);
             report.append(String.format(Locale.ROOT,"Android SQLite transaction median us: before=%.3f after=%.3f; 7 samples x 200 insert+prune transactions; secure_delete ON\n",oldTimes[3],newTimes[3]));
-            check(count(oldDb)==1000 && count(newDb)==1000,"Benchmark retention regression");
+            check(count(oldDb)==R && count(newDb)==R,"Benchmark retention regression");
             report.append("PASS retention benchmark counts\n");
             return report.toString();
         } finally {SQLiteDatabase.deleteDatabase(a);SQLiteDatabase.deleteDatabase(b);}
