@@ -91,6 +91,7 @@ public final class MainActivity extends Activity {
         catalog=AppCatalog.get(this);
         catalog.refresh();
         store = new RuleStore(this);
+        RuleBackupJob.recover(getApplicationContext());
         render();
         if (state != null && state.getBoolean("backgroundDialog")) showBackgroundDialog(state);
     }

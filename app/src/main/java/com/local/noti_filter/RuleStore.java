@@ -20,12 +20,14 @@ public final class RuleStore {
     // UI and service hold separate stores over one process-wide preferences file.
     private static final Object MIGRATION_LOCK = new Object();
     private final SharedPreferences prefs;
+    private final Context app;
     private static final String KEY_CORRUPT_BACKUP = "rules_unreadable_backup";
     private String cachedJson;
     private List<Rule> cachedRules;
     private boolean cachedCorrupt;
 
     public RuleStore(Context context) {
+        app = context.getApplicationContext();
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
@@ -90,7 +92,7 @@ public final class RuleStore {
                 .putInt(KEY_FORMAT, CURRENT_FORMAT).commit();
     }
 
-    private static List<Rule> parseStrict(String encoded) throws JSONException {
+    static List<Rule> parseStrict(String encoded) throws JSONException {
         List<Rule> result = new ArrayList<>();
         JSONArray array = new JSONArray(encoded);
         for (int i = 0; i < array.length(); i++) {
@@ -125,10 +127,14 @@ public final class RuleStore {
                 editor.putString(KEY_CORRUPT_BACKUP, previous);
             }
         }
-        editor.putString(KEY_RULES, encode(rules)).putInt(KEY_FORMAT, CURRENT_FORMAT).apply();
+        String encoded = encode(rules);
+        boolean queue = prefs.contains(RuleBackupJob.URI) && !encoded.equals(previous);
+        if (queue) RuleBackupJob.mark(editor, System.currentTimeMillis());
+        editor.putString(KEY_RULES, encoded).putInt(KEY_FORMAT, CURRENT_FORMAT).apply();
+        if (queue) RuleBackupJob.schedule(app);
     }
 
-    private static String encode(List<Rule> rules) {
+    static String encode(List<Rule> rules) {
         JSONArray array = new JSONArray();
         for (Rule rule : rules) {
             JSONObject item = new JSONObject();

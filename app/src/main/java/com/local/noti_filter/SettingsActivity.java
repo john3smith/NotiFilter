@@ -1,6 +1,13 @@
 package com.local.noti_filter;
 
 import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import java.util.List;
+import java.util.Date;
+import java.text.DateFormat;
+import static com.local.noti_filter.RuleBackupJob.*;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -88,11 +95,13 @@ public final class SettingsActivity extends Activity {
         LinearLayout access = card(); boolean granted = hasAccess();
         access.addView(text(granted ? "●  알림 접근 허용됨" : "●  알림 접근 권한 필요", 17,
                 granted ? Color.rgb(24, 137, 84) : Color.rgb(196, 107, 15), true));
-        TextView info = text("알림 내용을 읽어야 문구를 검사할 수 있습니다. 데이터는 기기 밖으로 전송하지 않습니다.", 13, MUTED, false);
+        TextView info = text("알림 내용을 읽어야 문구를 검사할 수 있습니다. 처리 이력은 기기에만 저장합니다.", 13, MUTED, false);
         LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(-1, -2); infoParams.topMargin = dp(8); access.addView(info, infoParams);
         Button permission = button("알림 접근 설정 열기"); permission.setId(R.id.settings_notification_access);
         LinearLayout.LayoutParams permissionParams = new LinearLayout.LayoutParams(-1, -2); permissionParams.topMargin = dp(14);
         access.addView(permission, permissionParams); permission.setOnClickListener(view -> showAccessDisclosure());
+
+        backupCard();
 
         LinearLayout look = card(); look.addView(text("배경 투명도", 17, INK, true));
         TextView lookInfo = text("메인 화면의 틀과 버튼 배경색만 투명해집니다. 글자와 아이콘은 그대로 표시됩니다.", 13, MUTED, false);
@@ -108,6 +117,183 @@ public final class SettingsActivity extends Activity {
         privacy.addView(policy, policyParams);
         policy.setOnClickListener(view -> StoreInfo.show(this, this::showSettingsDialog));
     }
+    private static final int CREATE = 401, RESTORE = 402, NOTIFY = 403;
+    private static final int ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    private TextView backupState;
+    private boolean busy;
+    private boolean notifyEnabled;
+    private final SharedPreferences.OnSharedPreferenceChangeListener changes = (p, key) -> {
+        if (key != null && key.startsWith("backup.")) updateStatus();
+    };
+
+    @Override protected void onStart() {
+        super.onStart();
+        prefs(this).registerOnSharedPreferenceChangeListener(changes);
+    }
+
+    @Override protected void onStop() {
+        prefs(this).unregisterOnSharedPreferenceChangeListener(changes);
+        super.onStop();
+    }
+
+    private void backupCard() {
+        LinearLayout box = card();
+        box.addView(text("규칙 백업", 17, INK, true));
+        notifyEnabled = notificationsOn();
+        backupState = text("", 14, BLUE, true);
+        backupState.setPadding(0, dp(10), 0, dp(6));
+        box.addView(backupState);
+        updateStatus();
+        box.addView(text("파일 선택창에서 Google Drive를 선택하세요. 처음에 한 번 저장하고, "
+                + "이후 마지막 규칙 변경 5분 뒤 같은 파일을 갱신합니다. 절전 중에는 늦어질 수 있습니다."
+                + "\n규칙 문구와 앱 정보가 암호화되지 않은 파일로 저장됩니다. 비공개 폴더를 사용하세요. 처리 이력은 제외됩니다.",
+                13, MUTED, false));
+        boolean linked = prefs(this).contains(URI);
+        action(box, linked ? "백업 파일 변경" : "Google Drive에 백업 설정", () -> pick(CREATE));
+        if (linked) {
+            action(box, "지금 백업", this::backupNow);
+            if (!notifyEnabled) action(box, "백업 알림 설정", () -> startActivity(
+                    new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        }
+        action(box, "파일에서 규칙 복원", () -> pick(RESTORE));
+        if (linked) action(box, "자동 백업 해제", () -> confirm("자동 백업을 해제할까요?",
+                "예약을 취소합니다. 이미 저장된 파일은 삭제되지 않습니다.", "해제", () -> {
+                    String old = prefs(this).getString(URI, null);
+                    prefs(this).edit().remove(URI).remove(TARGET).remove(DUE).remove(LAST).remove(ERROR).apply();
+                    schedule(getApplicationContext());
+                    release(old);
+                    render();
+                }));
+    }
+
+    private boolean notificationsOn() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        android.app.NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
+        return manager.areNotificationsEnabled() && (channel == null || channel.getImportance() > 0);
+    }
+
+    private void updateStatus() {
+        SharedPreferences p = prefs(this);
+        if (!p.contains(URI)) { backupState.setText("자동 백업 꺼짐"); return; }
+        DateFormat fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
+        long last = p.getLong(LAST, 0), due = p.getLong(DUE, 0);
+        String status = p.getString(TARGET, "선택한 파일") + " · 자동 백업 켜짐";
+        if (active()) status += "\n규칙 백업 중";
+        else if (p.contains(ERROR)) status += "\n" + p.getString(ERROR, "");
+        else if (due > 0) status += due <= System.currentTimeMillis() ? "\n백업 대기 중"
+                : "\n예약 " + fmt.format(new Date(due)) + " 이후";
+        if (last > 0) status += "\n마지막 파일 저장 " + fmt.format(new Date(last));
+        if (!notifyEnabled) status += "\n백업 진행 알림이 꺼져 있습니다.";
+        backupState.setText(status);
+    }
+
+    private void action(LinearLayout box, String label, Runnable run) {
+        Button b = button(label);
+        b.setOnClickListener(v -> {
+            if (busy) toast("파일 확인 중입니다.");
+            else run.run();
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(10);
+        box.addView(b, params);
+    }
+
+    private void confirm(String title, String body, String yes, Runnable run) {
+        showSettingsDialog(ModernDialog.builder(this, title, null)
+                .setView(ModernDialog.messageBody(this, body)).setNegativeButton("취소", null)
+                .setPositiveButton(yes, (d, w) -> run.run()).create());
+    }
+
+    private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+
+    private void pick(int code) {
+        Intent intent = new Intent(code == CREATE ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(code == CREATE ? "application/json" : "*/*");
+        if (code == CREATE) intent.putExtra(Intent.EXTRA_TITLE, "NotiFilter-rules.json")
+                .addFlags(ACCESS | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, code); }
+        catch (android.content.ActivityNotFoundException e) { toast("파일 선택 앱이 필요합니다."); }
+    }
+
+    private void backupNow() {
+        if (active()) { toast("이미 백업 중입니다."); return; }
+        prefs(this).edit().putLong(DUE, System.currentTimeMillis()).remove(ERROR).apply();
+        schedule(getApplicationContext());
+        toast("백업을 요청했습니다.");
+    }
+
+    private void release(String old) {
+        if (old == null) return;
+        IO.execute(() -> {
+            try { getContentResolver().releasePersistableUriPermission(Uri.parse(old), ACCESS); }
+            catch (SecurityException ignored) { }
+        });
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == NOTIFY) {
+            render();
+            if (prefs(this).contains(DUE)) schedule(getApplicationContext());
+        }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if ((code != CREATE && code != RESTORE) || result != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null || !"content".equals(uri.getScheme())) { toast("파일을 선택해 주세요."); return; }
+        busy = true;
+        IO.execute(() -> {
+            try {
+                if (code == CREATE) {
+                    getContentResolver().takePersistableUriPermission(uri, ACCESS);
+                    runOnUiThread(() -> connect(uri));
+                } else {
+                    List<Rule> rules = RuleBackupFile.parse(RuleBackupFile.read(this, uri));
+                    runOnUiThread(() -> {
+                        busy = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        confirm("규칙을 복원할까요?", "현재 규칙 전체를 파일의 규칙 " + rules.size()
+                                + "개로 교체합니다. 복원한 규칙은 바로 사용됩니다."
+                                + (prefs(this).contains(URI) ? " 자동 백업 파일도 5분 후 갱신됩니다." : ""),
+                                "복원", () -> {
+                                    new RuleStore(this).save(rules);
+                                    toast("규칙 " + rules.size() + "개를 복원했습니다.");
+                                });
+                    });
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    busy = false;
+                    toast(code == CREATE ? "계속 쓸 수 있는 파일을 선택해 주세요."
+                            : "백업 파일을 확인할 수 없습니다. 기존 규칙을 유지합니다.");
+                });
+            }
+        });
+    }
+
+    private void connect(Uri uri) {
+        busy = false;
+        String old = prefs(this).getString(URI, null);
+        if (isFinishing() || isDestroyed()) {
+            if (!uri.toString().equals(old)) release(uri.toString());
+            return;
+        }
+        String name = "com.google.android.apps.docs.storage".equals(uri.getAuthority())
+                ? "Google Drive" : "선택한 저장소";
+        prefs(this).edit().putString(URI, uri.toString()).putString(TARGET, name)
+                .remove(LAST).remove(ERROR).putLong(DUE, System.currentTimeMillis()).apply();
+        if (!uri.toString().equals(old)) release(old);
+        render();
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, NOTIFY);
+        } else schedule(getApplicationContext());
+    }
+
     /** Labeled 0-100 % slider; each change is saved and the main screen reads it on return. */
     private void transparencyControl(LinearLayout parent, int id, String label, int value,
                                      java.util.function.IntConsumer save) {
