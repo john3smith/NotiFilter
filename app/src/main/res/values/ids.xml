@@ -19,6 +19,7 @@
     <item name="sort_oldest" type="id" />
     <item name="sort_name" type="id" />
     <item name="rule_card_id" type="id" />
+    <item name="main_history" type="id" />
     <item name="main_background" type="id" />
     <item name="background_status" type="id" />
     <item name="background_pick" type="id" />

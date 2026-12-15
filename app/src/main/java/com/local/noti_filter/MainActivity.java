@@ -205,6 +205,10 @@ public final class MainActivity extends Activity {
         tp.topMargin = dp(5);
         titles.addView(title, tp);
         LinearLayout headerActions = new LinearLayout(this);
+        LinearLayout.LayoutParams historyParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        historyParams.rightMargin = dp(8);
+        headerActions.addView(headerIcon(R.id.main_history, R.drawable.ic_history, "알림 처리 이력",
+                v -> startActivity(new Intent(this, HistoryActivity.class))), historyParams);
         headerActions.addView(headerIcon(R.id.main_background, R.drawable.ic_photo, "배경 사진",
                 v -> showBackgroundDialog(null)), new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(dp(48), dp(48));
@@ -298,20 +302,15 @@ public final class MainActivity extends Activity {
             store.setPaused(checked);
             if (!checked) scanInBackground(FilterService::clearExistingForEnabledRules, this::showScanResult);
         });
-        Button history = screenButton("알림 처리 이력", false);
-        LinearLayout.LayoutParams historyParams = new LinearLayout.LayoutParams(-1, -2);
-        historyParams.topMargin = dp(12);
-        control.addView(history, historyParams);
-        history.setOnClickListener(v -> startActivity(new Intent(this, HistoryActivity.class)));
         TextView header = text("차단 규칙", 20, INK, true);
         root.addView(header);
-        LinearLayout ruleHeader = new LinearLayout(this);
+        LinearLayout ruleHeader = new AdaptiveRow(this);
         ruleHeader.setGravity(Gravity.CENTER_VERTICAL);
         Button add = screenButton("+ 규칙 추가", true);
         addRuleButton = add;
         add.setEnabled(addRuleDialog == null && activeNotificationsDialog == null);
         ruleHeader.addView(add, new LinearLayout.LayoutParams(0, -2, 1));
-        Button active = screenButton("현재 알림에서 규칙 추가", false);
+        Button active = screenButton("+ 현재 알림에서 규칙 추가", false);
         active.setId(R.id.active_notifications);
         activeNotificationsButton = active;
         active.setEnabled(activeNotificationsDialog == null && addRuleDialog == null);
@@ -870,15 +869,20 @@ public final class MainActivity extends Activity {
     }
 
     private void showRuleDialog(Rule original) {
+        showRuleDialog(original, false);
+    }
+
+    private void showRuleDialog(Rule original, boolean fromNotification) {
         // Add and edit share one dialog owner, including rapid repeated taps.
         if (addRuleDialog != null || activeNotificationsDialog != null || isFinishing() || isDestroyed()) return;
-        final boolean editing = original != null;
-        final boolean initialLiteral = editing && original.literal;
-        final boolean initialExact = editing && original.exact;
+        final boolean prefilled = original != null;
+        final boolean editing = prefilled && !fromNotification;
+        final boolean initialLiteral = fromNotification || (prefilled && original.literal);
+        final boolean initialExact = prefilled && original.exact;
         List<AppOption> apps = installedApps();
         final AppOption[] selected = {apps.get(0)};
         final boolean[] blankConfirmed = {false};
-        if (editing && !original.packageName.isEmpty()) {
+        if (prefilled && !original.packageName.isEmpty()) {
             // Retain the scope even if the app was uninstalled or has no launcher.
             selected[0] = new AppOption(original.packageName,
                     original.appName.isEmpty() ? original.packageName : original.appName,
@@ -931,14 +935,14 @@ public final class MainActivity extends Activity {
         phrase.setId(R.id.rule_phrase);
         ModernDialog.styleInput(this, phrase);
         phrase.setMinHeight(dp(54));
-        if (editing) {
+        if (prefilled) {
             phrase.setText(original.phrase);
             phrase.setSelection(phrase.length());
         }
         LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
         ep.topMargin = dp(8);
         content.addView(phrase, ep);
-        TextView blankHelp = text(editing && original.notificationKey != null
+        TextView blankHelp = text(prefilled && original.notificationKey != null
                         ? "문구를 비워 두면 문구 없는 동일 알림 규칙을 유지합니다."
                         : "문구를 비워 두면 대상 앱의 문구 없는 알림만 제거합니다.",
                 12, ModernDialog.MUTED, false);
@@ -966,7 +970,7 @@ public final class MainActivity extends Activity {
             if (exactMode) {
                 phrase.setSingleLine(false);
                 phrase.setMaxLines(4);
-                phrase.setHint(editing && original.matchBlank ? blankRuleLabel(original)
+                phrase.setHint(prefilled && original.matchBlank ? blankRuleLabel(original)
                         : "예: 정확히 일치할 알림 전체 문구");
                 phraseLabel.setText("일치 문구 · 알림 전체 내용과 정확히 비교");
             } else if (initialLiteral) {
@@ -997,10 +1001,10 @@ public final class MainActivity extends Activity {
         ScrollView formScroll = new ScrollView(this);
         formScroll.addView(content);
         AlertDialog dialog = ModernDialog.builder(this,
-                        editing ? "차단 규칙 수정" : "차단 규칙 추가",
+                        prefilled ? "차단 규칙 수정" : "차단 규칙 추가",
                         "선택한 앱에서 조건에 맞는 알림을 자동으로 숨깁니다.")
                 .setView(formScroll).setNegativeButton("취소", null)
-                .setPositiveButton(editing ? "저장" : "추가", null).create();
+                .setPositiveButton(prefilled ? "저장" : "추가", null).create();
         addRuleDialog = dialog;
         AppCatalog.Listener listener=(available,busy,failed)->{
             if(addRuleDialog!=dialog || !dialog.isShowing() || isDestroyed())return;
@@ -1039,9 +1043,9 @@ public final class MainActivity extends Activity {
                 if (blank) exactCheck.setChecked(true);
                 boolean exactMode = exactCheck.isChecked();
                 boolean literalMode = !exactMode && initialLiteral;
-                String notificationKey = editing && blank
+                String notificationKey = prefilled && blank
                         && original.packageName.equals(selected[0].packageName) ? original.notificationKey : null;
-                if (blank && editing && original.notificationKey != null && notificationKey == null) {
+                if (blank && prefilled && original.notificationKey != null && notificationKey == null) {
                     phrase.setError("대상 앱을 바꾸려면 문구를 입력해 주세요");
                     return;
                 }
@@ -1049,7 +1053,7 @@ public final class MainActivity extends Activity {
                     phrase.setError("세미콜론(;) 앞뒤에 문구를 입력해 주세요. 빈 조건은 사용할 수 없습니다.");
                     return;
                 }
-                boolean unchangedBlank = editing && original.matchBlank
+                boolean unchangedBlank = prefilled && original.matchBlank
                         && original.packageName.equals(selected[0].packageName);
                 if (blank && !unchangedBlank && !blankConfirmed[0]) {
                     // An accidental empty save would hide every text-less notification of the
@@ -1088,7 +1092,7 @@ public final class MainActivity extends Activity {
                     rules.set(index, savedRule);
                 } else {
                     savedRule = new Rule(RuleStore.nextId(rules, System.currentTimeMillis()), selected[0].packageName,
-                            selected[0].label, blank ? "" : value, true, false, exactMode, null, blank);
+                            selected[0].label, blank ? "" : value, true, literalMode, exactMode, notificationKey, blank);
                     rules.add(savedRule);
                 }
                 store.save(rules);
@@ -1096,7 +1100,15 @@ public final class MainActivity extends Activity {
                 expandedApps.add(savedRule.packageName);
                 String result = editing ? "규칙 수정됨" : "규칙 추가됨";
                 render();
-                if (!savedRule.enabled) {
+                if (fromNotification) {
+                    boolean pausedNow = store.isPaused();
+                    scanInBackground(() -> FilterService.applyCurrentNotificationRuleOnce(savedRule), count -> {
+                        String message = count < 0 ? "규칙 추가됨 · 1회 적용하려면 알림 접근 연결을 확인해 주세요"
+                                : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 숨김 요청";
+                        if (pausedNow) message += " · 일시정지 유지";
+                        Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
+                    });
+                } else if (!savedRule.enabled) {
                     Toast.makeText(this, result + " · 비활성 상태 유지", Toast.LENGTH_LONG).show();
                 } else {
                     Rule scanRule = savedRule;
@@ -1189,13 +1201,14 @@ public final class MainActivity extends Activity {
         };
         list.setAdapter(adapter);
         AlertDialog dialog = ModernDialog.builder(this, "현재 알림 선택",
-                        "알림을 누르면 규칙 저장 후 바로 1회 적용합니다.")
+                        "알림을 선택한 뒤 수정 창에서 저장해 주세요.")
                 .setView(content).setNegativeButton("닫기", null)
                 .setPositiveButton("새로고침", null).create();
         activeNotificationsDialog = dialog;
         activeNotificationsButton.setEnabled(false);
         if (addRuleButton != null) addRuleButton.setEnabled(false);
         dialog.setCanceledOnTouchOutside(false);
+        final Rule[] draft = {null};
         dialog.setOnDismissListener(ignored -> {
             if (activeNotificationsDialog == dialog) {
                 activeNotificationsDialog = null;
@@ -1203,6 +1216,7 @@ public final class MainActivity extends Activity {
                 items.clear();
                 if (activeNotificationsButton != null) activeNotificationsButton.setEnabled(true);
                 if (addRuleButton != null) addRuleButton.setEnabled(true);
+                if (draft[0] != null) showRuleDialog(draft[0], true);
             }
         });
         Runnable refresh = () -> {
@@ -1231,7 +1245,7 @@ public final class MainActivity extends Activity {
                     } else {
                         items.addAll(snapshot); adapter.notifyDataSetChanged(); list.setEnabled(true);
                         status.setText(items.isEmpty() ? "읽을 수 있는 알림이 없습니다. 보안폴더 알림이 없다면 보안폴더의 알림 설정을 확인해 주세요."
-                                : "선택하면 규칙 저장 후 1회 적용합니다. 일시정지는 유지됩니다. 내용 숨김 알림은 ‘내용 숨김 표시’를 선택하세요.");
+                                : "저장하면 규칙을 1회 적용합니다. 일시정지는 유지됩니다. 내용 숨김 알림은 ‘내용 숨김 표시’를 선택하세요.");
                     }
                 });
             });
@@ -1241,25 +1255,11 @@ public final class MainActivity extends Activity {
                     || position < 0 || position >= items.size()) return;
             FilterService.ActiveNotification item = items.get(position);
             list.setEnabled(false);
-            List<Rule> rules = store.load();
-            long nextId = RuleStore.nextId(rules, System.currentTimeMillis());
             boolean hasText = item.hasText();
-            if (!hasText) exactCheck.setChecked(true);
-            boolean exactOnly = exactCheck.isChecked();
-            Rule saved = new Rule(nextId, item.packageName, item.appName, hasText ? item.text : "",
+            boolean exactOnly = !hasText || exactCheck.isChecked();
+            draft[0] = new Rule(0, item.packageName, item.appName, hasText ? item.text : "",
                     true, !exactOnly, exactOnly, hasText ? null : item.key);
-            rules.add(saved);
-            store.save(rules);
-            expandedApps.add(saved.packageName);
             dialog.dismiss();
-            render();
-            boolean pausedNow = store.isPaused();
-            scanInBackground(() -> FilterService.applyCurrentNotificationRuleOnce(saved), count -> {
-                String message = count < 0 ? "규칙 추가됨 · 1회 적용하려면 알림 접근 연결을 확인해 주세요"
-                        : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 숨김 요청";
-                if (pausedNow) message += " · 일시정지 유지";
-                Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
-            });
         });
         dialog.setOnShowListener(ignored -> {
             ModernDialog.styleButtons(dialog, false);
