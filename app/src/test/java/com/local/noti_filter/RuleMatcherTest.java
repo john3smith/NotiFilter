@@ -7,6 +7,21 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class RuleMatcherTest {
+    @Test public void editedNotificationUsesEverySemicolonSeparatedPhrase() {
+        Rule source = new Rule(1, "app", "App", "배송;원문", true, true);
+        assertTrue(source.keepLiteralOnEdit(source.phrase));
+        assertTrue(source.keepLiteralOnEdit("배송, 완료"));
+        String value = "배송 시작 ; 오늘 ; 도착 예정";
+        Rule edited = new Rule(1, "app", "App", value, true, source.keepLiteralOnEdit(value));
+        List<Rule> rules = Collections.singletonList(edited);
+        assertTrue(RuleMatcher.matches(rules, "app", "오늘 도착 예정\n주문 배송 시작"));
+        assertFalse(RuleMatcher.matches(rules, "app", "배송 시작 후 도착 예정"));
+        assertFalse(RuleMatcher.matches(rules, "app", "오늘 배송 시작"));
+        assertFalse(RuleMatcher.matches(rules, "app", "오늘 도착 예정"));
+        assertFalse(source.keepLiteralOnEdit("배송;;완료"));
+        assertFalse(RuleMatcher.isValidExpression("배송;;완료"));
+    }
+
     @Test public void largeRuleSetRemainsCorrectAcrossSharedCacheEvictionAndEdits() {
         List<Rule> rules = new java.util.ArrayList<>();
         for (int i=0;i<512;i++) rules.add(new Rule(i,"app","App","missing"+i+";today",true));
