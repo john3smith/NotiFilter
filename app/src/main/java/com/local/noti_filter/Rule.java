@@ -48,6 +48,11 @@ public final class Rule {
                 ? matchBlank : this.notificationKey != null);
     }
 
+    // Preserve punctuation in untouched notification text, including existing literal rules.
+    boolean keepLiteralOnEdit(String value) {
+        return phrase.equals(value) || !value.contains(RuleExpression.AND);
+    }
+
     public Rule withEnabled(boolean value) {
         return new Rule(id, packageName, appName, phrase, value, literal, exact, notificationKey, matchBlank);
     }

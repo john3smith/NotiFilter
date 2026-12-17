@@ -978,7 +978,7 @@ public final class MainActivity extends Activity {
                 phrase.setSingleLine(false);
                 phrase.setMaxLines(4);
                 phrase.setHint("알림 문구 그대로 입력");
-                phraseLabel.setText("포함 문구 · 알림 문구 그대로 비교");
+                phraseLabel.setText("포함 문구 · 수정 시 ; 로 구분하면 모두 포함");
             } else {
                 phrase.setSingleLine(true);
                 phrase.setHint("예: 택배;배송");
@@ -990,13 +990,7 @@ public final class MainActivity extends Activity {
             phrase.setError(null);
             syncForm.run();
         });
-        help.setOnClickListener(v -> {
-            if (initialLiteral && !exactCheck.isChecked()) {
-                Toast.makeText(this, "알림에서 만든 규칙은 쉼표·세미콜론·줄바꿈도 문구 그대로 비교합니다. 영문 대소문자는 구분하지 않습니다.", Toast.LENGTH_LONG).show();
-            } else {
-                showRuleHelp();
-            }
-        });
+        help.setOnClickListener(v -> showRuleHelp());
         syncForm.run();
 
         ScrollView formScroll = new ScrollView(this);
@@ -1043,7 +1037,8 @@ public final class MainActivity extends Activity {
                 boolean blank = RuleExpression.isBlank(value);
                 if (blank) exactCheck.setChecked(true);
                 boolean exactMode = exactCheck.isChecked();
-                boolean literalMode = !exactMode && initialLiteral;
+                boolean literalMode = !exactMode && initialLiteral
+                        && original.keepLiteralOnEdit(value);
                 String notificationKey = prefilled && blank
                         && original.packageName.equals(selected[0].packageName) ? original.notificationKey : null;
                 if (blank && prefilled && original.notificationKey != null && notificationKey == null) {
@@ -1285,6 +1280,7 @@ public final class MainActivity extends Activity {
         String guide = "알림의 제목·본문 등에서 문구 일치 여부를 검사합니다.\n\n"
                 + "• 기본 포함 문구 (; = AND)\n"
                 + "예: 택배;배송 → ‘택배’와 ‘배송’이 모두 포함되면 차단합니다. 단어 순서는 상관없습니다.\n"
+                + "알림에서 가져온 문구도 수정하면 ; 로 나눕니다. 원문 그대로 저장하면 ; 도 문자로 비교합니다.\n"
                 + "OR 조건은 지원하지 않으므로, 하나만 있어도 차단하려면 규칙을 따로 추가해 주세요.\n\n"
                 + "• 정확히 같은 알람만 제거\n"
                 + "알림의 전체 내용(제목·본문)이 입력한 문구와 정확히 일치할 때만 제거합니다. "
