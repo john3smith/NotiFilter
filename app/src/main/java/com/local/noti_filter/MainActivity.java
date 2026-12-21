@@ -789,7 +789,8 @@ public final class MainActivity extends Activity {
         names.setFocusable(true);
         String ruleSummary = rule.matchBlank ? blankRuleLabel(rule)
                 : rule.exact ? "정확히 일치: " + rule.phrase : "포함 문구: " + rule.phrase;
-        names.setContentDescription("규칙 수정: " + rule.appName + " " + ruleSummary);
+        String exceptionInfo = rule.exceptions.isEmpty() ? "" : "\n예외: " + rule.exceptions;
+        names.setContentDescription("규칙 수정: " + rule.appName + " " + ruleSummary + exceptionInfo);
         names.setOnClickListener(v -> editRule.run());
         if (rule.exact) {
             TextView badge = ModernDialog.badge(this, "정확히 일치",
@@ -803,13 +804,14 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
         pp.topMargin = dp(2);
         names.addView(phrase, pp);
+        if (!exceptionInfo.isEmpty()) names.addView(text(exceptionInfo.trim(), 14, MUTED, false));
         LinearLayout.LayoutParams namesParams = new LinearLayout.LayoutParams(0, -2, 1);
         namesParams.setMarginEnd(dp(8));
         row.addView(names, namesParams);
         Switch enabled = toggleSwitch();
         enabled.setId(R.id.rule_enabled);
         enabled.setChecked(rule.enabled);
-        enabled.setContentDescription(rule.appName + " " + ruleSummary + " 규칙 활성화");
+        enabled.setContentDescription(rule.appName + " " + ruleSummary + exceptionInfo + " 규칙 활성화");
         row.addView(enabled);
         box.addView(row);
         enabled.setOnCheckedChangeListener((v, value) -> {
@@ -846,6 +848,7 @@ public final class MainActivity extends Activity {
         String appLabel = rule.packageName.isEmpty() ? "모든 앱" : (rule.appName.isEmpty() ? rule.packageName : rule.appName);
         String summary = rule.matchBlank ? blankRuleLabel(rule)
                 : rule.exact ? "정확히 일치: " + rule.phrase : "포함 문구: " + rule.phrase;
+        if (!rule.exceptions.isEmpty()) summary += "\n예외: " + rule.exceptions;
         AlertDialog confirmation = ModernDialog.builder(this, "규칙 삭제", null)
                 .setView(ModernDialog.messageBody(this,
                         "이 차단 규칙을 삭제하시겠습니까?\n\n대상 앱: " + appLabel + "\n조건: " + summary))
@@ -950,6 +953,22 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams blankHelpParams = new LinearLayout.LayoutParams(-1, -2);
         blankHelpParams.topMargin = dp(6);
         content.addView(blankHelp, blankHelpParams);
+
+        TextView exceptionsLabel = ModernDialog.sectionLabel(this, "예외 문구 (선택)");
+        exceptionsLabel.setLabelFor(R.id.rule_exceptions);
+        LinearLayout.LayoutParams exceptionParams = new LinearLayout.LayoutParams(-1, -2);
+        exceptionParams.topMargin = dp(16);
+        content.addView(exceptionsLabel, exceptionParams);
+        EditText exceptions = new EditText(this);
+        exceptions.setId(R.id.rule_exceptions);
+        ModernDialog.styleInput(this, exceptions);
+        exceptions.setSingleLine(false);
+        exceptions.setMinHeight(dp(54));
+        exceptions.setHint("예: 긴급;인증번호");
+        if (prefilled) exceptions.setText(original.exceptions);
+        content.addView(exceptions, new LinearLayout.LayoutParams(ep));
+        content.addView(text("세미콜론(;)이나 줄바꿈으로 구분하세요. 하나라도 포함되면 이 규칙으로는 알림을 숨기지 않습니다.",
+                12, ModernDialog.MUTED, false), new LinearLayout.LayoutParams(blankHelpParams));
 
         TextView optionsLabel = ModernDialog.sectionLabel(this, "매칭 옵션");
         LinearLayout.LayoutParams opLabelParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1084,11 +1103,11 @@ public final class MainActivity extends Activity {
                     }
                     savedRule = new Rule(original.id, selected[0].packageName, selected[0].label,
                             blank ? "" : value, rules.get(index).enabled,
-                            literalMode, exactMode, notificationKey, blank);
+                            literalMode, exactMode, notificationKey, blank, exceptions.getText().toString());
                     rules.set(index, savedRule);
                 } else {
                     savedRule = new Rule(RuleStore.nextId(rules, System.currentTimeMillis()), selected[0].packageName,
-                            selected[0].label, blank ? "" : value, true, literalMode, exactMode, notificationKey, blank);
+                            selected[0].label, blank ? "" : value, true, literalMode, exactMode, notificationKey, blank, exceptions.getText().toString());
                     rules.add(savedRule);
                 }
                 store.save(rules);

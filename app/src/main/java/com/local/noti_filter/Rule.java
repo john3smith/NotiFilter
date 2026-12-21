@@ -7,6 +7,8 @@ public final class Rule {
     public final String packageName;
     public final String appName;
     public final String phrase;
+    public final String exceptions;
+    private final String[] excludedTerms;
     public final boolean enabled;
     public final boolean literal;
     public final boolean exact;
@@ -35,6 +37,15 @@ public final class Rule {
 
     Rule(long id, String packageName, String appName, String phrase, boolean enabled,
          boolean literal, boolean exact, String notificationKey, boolean matchBlank) {
+        this(id, packageName, appName, phrase, enabled, literal, exact, notificationKey, matchBlank, "");
+    }
+
+    Rule(long id, String packageName, String appName, String phrase, boolean enabled,
+         boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions) {
+        this.exceptions = normalizeLineEndings(exceptions).trim();
+        excludedTerms = this.exceptions.isEmpty() ? new String[0]
+                : this.exceptions.toLowerCase(Locale.ROOT).split("[;\n]");
+        for (int i = 0; i < excludedTerms.length; i++) excludedTerms[i] = excludedTerms[i].trim();
         this.id = id;
         this.packageName = packageName == null ? "" : packageName;
         this.appName = appName == null ? "" : appName;
@@ -54,7 +65,7 @@ public final class Rule {
     }
 
     public Rule withEnabled(boolean value) {
-        return new Rule(id, packageName, appName, phrase, value, literal, exact, notificationKey, matchBlank);
+        return new Rule(id, packageName, appName, phrase, value, literal, exact, notificationKey, matchBlank, exceptions);
     }
 
     boolean matchesBlankNotification(String sourcePackage, String key) {
@@ -65,6 +76,13 @@ public final class Rule {
 
     static String normalizeLineEndings(String value) {
         return value.indexOf('\r') < 0 ? value : value.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    boolean excludes(String text, String alternate) {
+        for (String term : excludedTerms) {
+            if (!RuleExpression.isBlank(term) && (text.contains(term) || alternate.contains(term))) return true;
+        }
+        return false;
     }
 
     boolean matchesNormalized(String text) {

@@ -102,6 +102,7 @@ public final class RuleStore {
             if (!(item.get("package") instanceof String)
                     || !(item.get("phrase") instanceof String)
                     || !(item.get("enabled") instanceof Boolean)
+                    || (item.has("exceptions") && !(item.get("exceptions") instanceof String))
                     || (item.has("literal") && !(item.get("literal") instanceof Boolean))
                     || (item.has("exact") && !(item.get("exact") instanceof Boolean))
                     || (item.has("matchBlank") && !(item.get("matchBlank") instanceof Boolean))
@@ -111,7 +112,8 @@ public final class RuleStore {
             result.add(new Rule(item.getLong("id"), item.getString("package"),
                     item.optString("app"), item.getString("phrase"), item.getBoolean("enabled"),
                     item.optBoolean("literal", false), item.optBoolean("exact", false),
-                    item.optString("notificationKey", null), item.optBoolean("matchBlank", false)));
+                    item.optString("notificationKey", null), item.optBoolean("matchBlank", false),
+                    item.optString("exceptions", "")));
         }
         return result;
     }
@@ -143,6 +145,7 @@ public final class RuleStore {
                 item.put("package", rule.packageName);
                 item.put("app", rule.appName);
                 item.put("phrase", rule.phrase);
+                if (!rule.exceptions.isEmpty()) item.put("exceptions", rule.exceptions);
                 item.put("enabled", rule.enabled);
                 item.put("literal", rule.literal);
                 item.put("exact", rule.exact);

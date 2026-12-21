@@ -17,8 +17,10 @@ final class BackupChecks {
                 new Rule(3, "test.app", "테스트", "세미;콜론\n원문", false, true),
                 new Rule(4, "", "모든 앱", "택배;발송", true),
                 new Rule(5, "pkg", "앱", "", true, false, true, "example-key"),
-                new Rule(6, "", "", "", true, false, true, null, true));
+                new Rule(6, "", "", "", true, false, true, null, true),
+                new Rule(7, "", "", "배송", true, false, false, null, false, "긴급;VIP"));
         byte[] bytes = RuleBackupFile.create(rules);
+        check("긴급;VIP".equals(RuleBackupFile.parse(bytes).get(4).exceptions), "exceptions");
         check(RuleStore.encode(rules).equals(RuleStore.encode(RuleBackupFile.parse(bytes))), "round trip");
         check(RuleBackupFile.parse(RuleBackupFile.create(Collections.emptyList())).isEmpty(), "empty");
         for (byte[] invalid : new byte[][] {

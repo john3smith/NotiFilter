@@ -7,6 +7,26 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class RuleMatcherTest {
+    @Test public void exceptionsApplyToEitherTextAndSurviveToggle() {
+        Rule rule = new Rule(1, "", "", "주문;배송", true, false, false, null, false,
+                " 긴급 ; ;VIP\n직접 수령 ");
+        List<Rule> rules = Collections.singletonList(rule.withEnabled(false).withEnabled(true));
+        assertTrue(RuleMatcher.matches(rules, "app", "주문 배송"));
+        for (String term : Arrays.asList("긴급", "vip", "직접 수령")) {
+            assertFalse(RuleMatcher.matches(rules, "app", "주문 배송 " + term));
+            assertFalse(RuleMatcher.matches(rules, "app", "주문 배송", false, term));
+        }
+        assertTrue(RuleMatcher.matches(Arrays.asList(rule, new Rule(2, "", "", "긴급", true)),
+                "app", "긴급 주문 배송"));
+    }
+
+    @Test public void exceptionsAlsoProtectExactAndLiteralNotifications() {
+        for (boolean exact : new boolean[]{true, false}) {
+            Rule rule = new Rule(1, "", "", "배송;긴급", true, !exact, exact, null, false, "긴급");
+            assertFalse(RuleMatcher.matches(Collections.singletonList(rule), "app", "배송;긴급"));
+        }
+    }
+
     @Test public void editedNotificationUsesEverySemicolonSeparatedPhrase() {
         Rule source = new Rule(1, "app", "App", "배송;원문", true, true);
         assertTrue(source.keepLiteralOnEdit(source.phrase));
