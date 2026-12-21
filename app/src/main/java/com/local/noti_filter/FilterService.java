@@ -204,10 +204,10 @@ public final class FilterService extends NotificationListenerService {
         boolean originalBlank = original == null || RuleExpression.isBlank(original);
         boolean visibleBlank = visible == null || RuleExpression.isBlank(visible);
         if (!originalBlank) {
-            if (RuleMatcher.matches(rules, sourcePackage, original)) return original;
+            if (RuleMatcher.matches(rules, sourcePackage, original, true, visible)) return original;
             // Each representation must match independently. When original text is present,
             // do not let exact rules match a shorter redacted publicVersion.
-            return !visibleBlank && RuleMatcher.matchesNonExact(rules, sourcePackage, visible)
+            return !visibleBlank && RuleMatcher.matches(rules, sourcePackage, visible, false, original)
                     ? visible : null;
         }
         if (!visibleBlank) return RuleMatcher.matches(rules, sourcePackage, visible) ? visible : null;

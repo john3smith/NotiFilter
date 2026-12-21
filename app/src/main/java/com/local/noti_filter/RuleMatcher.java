@@ -7,21 +7,19 @@ public final class RuleMatcher {
     private RuleMatcher() {}
 
     public static boolean matches(List<Rule> rules, String sourcePackage, String notificationText) {
-        return matches(rules, sourcePackage, notificationText, true);
+        return matches(rules, sourcePackage, notificationText, true, null);
     }
 
-    static boolean matchesNonExact(List<Rule> rules, String sourcePackage, String notificationText) {
-        return matches(rules, sourcePackage, notificationText, false);
-    }
-
-    private static boolean matches(List<Rule> rules, String sourcePackage, String notificationText, boolean includeExact) {
+    static boolean matches(List<Rule> rules, String sourcePackage, String notificationText,
+                           boolean includeExact, String alternateText) {
         if (rules == null || sourcePackage == null || notificationText == null) return false;
         String haystack = notificationText.toLowerCase(Locale.ROOT);
+        String alternate = alternateText == null ? "" : alternateText.toLowerCase(Locale.ROOT);
         for (Rule rule : rules) {
             if (!rule.enabled || rule.phrase.isEmpty()) continue;
             if (!includeExact && rule.exact) continue;
             if (!rule.packageName.isEmpty() && !rule.packageName.equals(sourcePackage)) continue;
-            if (rule.matchesNormalized(haystack)) return true;
+            if (rule.matchesNormalized(haystack) && !rule.excludes(haystack, alternate)) return true;
         }
         return false;
     }

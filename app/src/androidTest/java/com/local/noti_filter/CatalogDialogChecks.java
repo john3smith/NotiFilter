@@ -66,11 +66,12 @@ final class CatalogDialogChecks {
             RuleUiInstrumentation.ui(test,()->{
                 if(!((Button)edit.findViewById(R.id.rule_choose_app)).getText().toString().contains(fixture.appName))throw new AssertionError("Removed app scope lost");
                 ((EditText)edit.findViewById(R.id.rule_phrase)).setText("UPDATED SYNTHETIC");
+                ((EditText)edit.findViewById(R.id.rule_exceptions)).setText("VIP;urgent");
                 edit.getButton(AlertDialog.BUTTON_POSITIVE).performClick();edit.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             });test.waitForIdleSync();
             List<Rule> saved=store.load();Rule found=null;int count=0;
             for(Rule r:saved)if(r.id==fixture.id){found=r;count++;}
-            if(count!=1 || found.enabled || !found.packageName.equals(fixture.packageName) || !found.phrase.equals("UPDATED SYNTHETIC"))throw new AssertionError("Scope/toggle/save: count="+count+" enabled="+(found==null?"missing":found.enabled)+" package="+(found==null?"missing":found.packageName)+" phrase="+(found==null?"missing":found.phrase));
+            if(count!=1 || !found.exceptions.equals("VIP;urgent") || found.enabled || !found.packageName.equals(fixture.packageName) || !found.phrase.equals("UPDATED SYNTHETIC"))throw new AssertionError("Scope/toggle/save: count="+count+" enabled="+(found==null?"missing":found.enabled)+" package="+(found==null?"missing":found.packageName)+" phrase="+(found==null?"missing":found.phrase));
             String cache=c.getSharedPreferences("app_names_v1",Context.MODE_PRIVATE).getString("catalog","");
             org.json.JSONObject data=new org.json.JSONObject(cache);
             if(data.getInt("version")!=1 || data.getJSONArray("apps").length()!=catalog.snapshot().size())throw new AssertionError("Name cache missing");
