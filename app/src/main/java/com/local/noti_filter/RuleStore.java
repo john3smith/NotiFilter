@@ -105,6 +105,7 @@ public final class RuleStore {
                     || (item.has("exceptions") && !(item.get("exceptions") instanceof String))
                     || (item.has("literal") && !(item.get("literal") instanceof Boolean))
                     || (item.has("exact") && !(item.get("exact") instanceof Boolean))
+                    || (item.has("ignoreSpaces") && !(item.get("ignoreSpaces") instanceof Boolean))
                     || (item.has("matchBlank") && !(item.get("matchBlank") instanceof Boolean))
                     || (item.has("notificationKey") && !(item.get("notificationKey") instanceof String))) {
                 throw new JSONException("Invalid rule scope, phrase or enabled value");
@@ -113,7 +114,7 @@ public final class RuleStore {
                     item.optString("app"), item.getString("phrase"), item.getBoolean("enabled"),
                     item.optBoolean("literal", false), item.optBoolean("exact", false),
                     item.optString("notificationKey", null), item.optBoolean("matchBlank", false),
-                    item.optString("exceptions", "")));
+                    item.optString("exceptions", ""), item.optBoolean("ignoreSpaces", false)));
         }
         return result;
     }
@@ -149,6 +150,7 @@ public final class RuleStore {
                 item.put("enabled", rule.enabled);
                 item.put("literal", rule.literal);
                 item.put("exact", rule.exact);
+                if (rule.ignoreSpaces) item.put("ignoreSpaces", true);
                 if (rule.notificationKey != null) item.put("notificationKey", rule.notificationKey);
                 else if (rule.matchBlank) item.put("matchBlank", true);
                 array.put(item);
