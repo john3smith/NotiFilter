@@ -378,11 +378,17 @@ public final class MainActivity extends Activity {
                 List<Rule> members = group.getValue();
                 Rule first = members.get(0);
                 String name = key.isEmpty() ? "모든 앱" : first.appName.isEmpty() ? key : first.appName;
-                LinearLayout groupBox = card();
-                LinearLayout groupHeader = new LinearLayout(this);
-                groupHeader.setGravity(Gravity.CENTER_VERTICAL);
-                groupHeader.setPadding(dp(12), dp(8), dp(8), dp(8));
-                groupHeader.setBackground(shape(frameColor(Color.rgb(225, 235, 252)), 12));
+                LinearLayout groupBox = new LinearLayout(this);
+                groupBox.setOrientation(LinearLayout.VERTICAL);
+                groupBox.setBackground(shape(frameColor(Color.rgb(225, 235, 252)), 16));
+                groupBox.setClipToOutline(true);
+                groupBox.setElevation(0);
+                LinearLayout.LayoutParams groupParams = new LinearLayout.LayoutParams(-1, -2);
+                groupParams.bottomMargin = dp(12);
+                root.addView(groupBox, groupParams);
+
+                LinearLayout headerInfo = new LinearLayout(this);
+                headerInfo.setGravity(Gravity.CENTER_VERTICAL);
                 android.widget.ImageView icon = new android.widget.ImageView(this);
                 android.graphics.drawable.Drawable appIcon = getPackageManager().getDefaultActivityIcon();
                 if (!key.isEmpty()) {
@@ -391,16 +397,38 @@ public final class MainActivity extends Activity {
                 }
                 icon.setImageDrawable(appIcon);
                 icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                groupHeader.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+                headerInfo.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
                 LinearLayout groupTitle = new LinearLayout(this);
                 groupTitle.setOrientation(LinearLayout.VERTICAL);
                 groupTitle.setPadding(dp(10), 0, dp(8), 0);
                 groupTitle.addView(text(name, 16, INK, true));
                 groupTitle.addView(text("규칙 " + members.size() + "개", 12, MUTED, false));
-                groupHeader.addView(groupTitle, new LinearLayout.LayoutParams(0, -2, 1));
+                headerInfo.addView(groupTitle, new LinearLayout.LayoutParams(0, -2, 1));
                 Button toggle = screenButton("", false);
                 toggle.setTextSize(12);
-                toggle.setPadding(dp(8), dp(4), dp(8), dp(4));
+                toggle.setPadding(dp(12), dp(8), dp(12), dp(8));
+                LinearLayout groupHeader = new LinearLayout(this) {
+                    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                        int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                        toggle.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                        int minInfoWidth = dp(32) + dp(10) + dp(8) + dp(88);
+                        boolean stacked = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                                && toggle.getMeasuredWidth() + dp(4) + minInfoWidth > available;
+                        setOrientation(stacked ? VERTICAL : HORIZONTAL);
+                        setGravity(stacked ? Gravity.START : Gravity.CENTER_VERTICAL);
+                        LayoutParams infoParams = (LayoutParams) headerInfo.getLayoutParams();
+                        infoParams.width = stacked ? LayoutParams.MATCH_PARENT : 0;
+                        infoParams.weight = stacked ? 0 : 1;
+                        LayoutParams toggleParams = (LayoutParams) toggle.getLayoutParams();
+                        toggleParams.gravity = stacked ? Gravity.END : Gravity.CENTER_VERTICAL;
+                        toggleParams.leftMargin = stacked ? 0 : dp(4);
+                        toggleParams.topMargin = stacked ? dp(8) : 0;
+                        super.onMeasure(widthSpec, heightSpec);
+                    }
+                };
+                groupHeader.setPadding(dp(14), dp(10), dp(12), dp(10));
+                groupHeader.addView(headerInfo, new LinearLayout.LayoutParams(0, -2, 1));
                 groupHeader.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
                 LinearLayout contents = new LinearLayout(this);
                 contents.setOrientation(LinearLayout.VERTICAL);
@@ -755,7 +783,7 @@ public final class MainActivity extends Activity {
         int[][] states = {new int[]{android.R.attr.state_checked}, new int[]{}};
         toggle.setThumbTintList(new ColorStateList(states, new int[]{BLUE, Color.rgb(112, 122, 138)}));
         toggle.setTrackTintList(new ColorStateList(states,
-                new int[]{Color.rgb(195, 214, 255), Color.rgb(218, 223, 231)}));
+                new int[]{Color.rgb(176, 202, 255), Color.rgb(196, 204, 218)}));
         return toggle;
     }
 
@@ -804,14 +832,20 @@ public final class MainActivity extends Activity {
     }
 
     private void addRuleCard(Rule rule, LinearLayout parent) {
-        LinearLayout box = card();
-        root.removeView(box);
-        parent.addView(box);
-        box.setElevation(0);
+        View divider = new View(this);
+        divider.setBackgroundColor(frameColor(Color.rgb(198, 214, 244)));
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        dividerParams.leftMargin = dp(14);
+        dividerParams.rightMargin = dp(14);
+        parent.addView(divider, dividerParams);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         // Rows sit directly on the group frame; only the frame itself carries a color.
         box.setBackground(null);
-        box.setPadding(dp(12), dp(12), dp(12), dp(12));
-        box.setTag(R.id.rule_card_id,rule.id);
+        box.setPadding(dp(14), dp(10), dp(10), dp(12));
+        box.setTag(R.id.rule_card_id, rule.id);
+        parent.addView(box, new LinearLayout.LayoutParams(-1, -2));
         Runnable editRule = () -> {
             // A switch may have changed since this card was rendered.
             for (Rule current : store.load()) {
@@ -867,23 +901,42 @@ public final class MainActivity extends Activity {
                 scanInBackground(() -> FilterService.clearExistingForNewRule(enabledRule), this::showScanResult);
             }
         });
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(Gravity.END);
         Button edit = button("수정", false);
         edit.setOnClickListener(v -> editRule.run());
         Button delete = button("삭제", false);
         delete.setTextColor(Color.rgb(193, 60, 60));
         for (Button action : new Button[]{edit, delete}) {
             action.setTextSize(12);
-            action.setPadding(dp(12), 0, dp(12), 0);
+            action.setPadding(dp(14), dp(8), dp(14), dp(8));
             // Rows have no backing of their own, so the actions carry the button color.
             action.setBackground(pressable(0x222563EB, buttonColor(Color.rgb(234, 241, 255)), 8));
         }
-        actions.addView(edit,new LinearLayout.LayoutParams(-2,-2));
-        LinearLayout.LayoutParams deleteParams=new LinearLayout.LayoutParams(-2,-2);
-        deleteParams.leftMargin=dp(8);
-        actions.addView(delete,deleteParams);
-        box.addView(actions);
+        int actionGap = dp(8);
+        LinearLayout actions = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                edit.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                delete.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                boolean stacked = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                        && edit.getMeasuredWidth() + actionGap + delete.getMeasuredWidth() > available;
+                setOrientation(stacked ? VERTICAL : HORIZONTAL);
+                setGravity(Gravity.END);
+                LayoutParams deleteParams = (LayoutParams) delete.getLayoutParams();
+                deleteParams.leftMargin = stacked ? 0 : actionGap;
+                deleteParams.topMargin = stacked ? actionGap : 0;
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        actions.setGravity(Gravity.END);
+        actions.addView(edit, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(-2, -2);
+        deleteParams.leftMargin = actionGap;
+        actions.addView(delete, deleteParams);
+        LinearLayout.LayoutParams actionsBoxParams = new LinearLayout.LayoutParams(-1, -2);
+        actionsBoxParams.topMargin = dp(6);
+        box.addView(actions, actionsBoxParams);
         delete.setOnClickListener(v -> showDeleteRuleDialog(rule));
     }
 
