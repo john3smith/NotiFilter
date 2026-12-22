@@ -438,6 +438,11 @@ public final class MainActivity extends Activity {
                     toggle.setContentDescription(name + ", 규칙 " + members.size() + "개, " + (open ? "접기" : "펼치기"));
                     contents.setVisibility(open ? View.VISIBLE : View.GONE);
                 };
+                groupHeader.setOnLongClickListener(v -> {
+                    showDeleteConfirmation("규칙 전체 삭제", "‘" + name + "’ 항목의 규칙 "
+                            + members.size() + "개를 모두 삭제할까요?\n다른 항목의 규칙은 유지됩니다.", members);
+                    return true;
+                });
                 groupBox.addView(groupHeader, new LinearLayout.LayoutParams(-1, -2));
                 groupBox.addView(contents, new LinearLayout.LayoutParams(-1, -2));
                 for (Rule rule : members) addRuleCard(rule, contents);
@@ -902,23 +907,59 @@ public final class MainActivity extends Activity {
         String summary = rule.matchBlank ? blankRuleLabel(rule)
                 : rule.exact ? "정확히 일치: " + rule.phrase : "포함 문구: " + rule.phrase;
         if (!rule.exceptions.isEmpty()) summary += "\n예외: " + rule.exceptions;
-        AlertDialog confirmation = ModernDialog.builder(this, "규칙 삭제", null)
-                .setView(ModernDialog.messageBody(this,
-                        "이 차단 규칙을 삭제하시겠습니까?\n\n대상 앱: " + appLabel + "\n조건: " + summary))
-                .setNegativeButton("취소", null)
-                .setPositiveButton("삭제", (dialog, which) -> {
-                    if (deleteRuleDialog != dialog || isFinishing() || isDestroyed()) return;
-                    List<Rule> rules = store.load();
-                    rules.removeIf(item -> item.id == rule.id);
-                    store.save(rules);
-                    render();
-                }).create();
+        showDeleteConfirmation("규칙 삭제", "이 규칙을 삭제할까요?\n\n대상 앱: " + appLabel
+                + "\n조건: " + summary, java.util.Collections.singletonList(rule));
+    }
+
+    private void showDeleteConfirmation(String title, String message, List<Rule> targets) {
+        if (deleteRuleDialog != null || isFinishing() || isDestroyed()) return;
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = ModernDialog.header(this, title, null);
+        body.setPadding(dp(20), dp(22), dp(20), dp(20));
+        scroll.addView(body);
+        TextView detail = text(message, 15, INK, false);
+        detail.setLineSpacing(dp(3), 1f);
+        detail.setPadding(0, dp(12), 0, dp(8));
+        body.addView(detail);
+        body.addView(text("삭제하면 되돌릴 수 없습니다.", 13, 0xFFB91C1C, true));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        actions.setPadding(0, dp(22), 0, 0);
+        Button delete = button("삭제", true);
+        delete.setBackground(ModernDialog.ripple(this, 0x33FFFFFF, 0xFFE00020, 12));
+        Button cancel = button("취소", false);
+        cancel.setTextColor(INK);
+        cancel.setBackground(ModernDialog.outlinedRipple(this, 0x182563EB, Color.WHITE, 0xFFBAC9DF, 1, 12));
+        for (Button action : new Button[]{delete, cancel}) {
+            action.setPadding(dp(6), dp(12), dp(6), dp(12));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+            if (action == cancel) params.leftMargin = dp(16);
+            actions.addView(action, params);
+        }
+        body.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        AlertDialog confirmation = new AlertDialog.Builder(this).setView(scroll).create();
+        cancel.setOnClickListener(v -> confirmation.dismiss());
+        delete.setOnClickListener(v -> {
+            if (deleteRuleDialog != confirmation || isFinishing() || isDestroyed()) return;
+            confirmation.dismiss();
+            List<Rule> rules = store.load();
+            java.util.Set<Long> ids = new java.util.HashSet<>();
+            for (Rule target : targets) ids.add(target.id);
+            String key = targets.get(0).packageName;
+            int before = rules.size();
+            rules.removeIf(item -> key.equals(item.packageName) && ids.contains(item.id));
+            if (before - rules.size() == targets.size()) store.save(rules);
+            else Toast.makeText(this, "규칙이 변경되었습니다. 다시 확인해 주세요.", Toast.LENGTH_SHORT).show();
+            render();
+        });
         deleteRuleDialog = confirmation;
         confirmation.setCanceledOnTouchOutside(false);
         confirmation.setOnDismissListener(dialog -> {
             if (deleteRuleDialog == confirmation) deleteRuleDialog = null;
         });
         ModernDialog.show(confirmation, true);
+        cancel.requestFocus();
     }
 
     private void showAddDialog() {
