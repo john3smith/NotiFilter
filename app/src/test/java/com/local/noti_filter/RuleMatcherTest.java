@@ -7,51 +7,44 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class RuleMatcherTest {
-    @Test public void ignoreSpacesMatchesExpressionExactLiteralAndExceptions() {
+    @Test public void ignoreSpacesAppliesToExpressionExactLiteralAndExceptions() {
         Rule expr = new Rule(1, "", "", "무료 쿠폰 ; 배송 완료", true, false, false, null, false,
-                "직접 수령", true);
+                "직접 수령");
         List<Rule> exprRules = Collections.singletonList(expr.withEnabled(false).withEnabled(true));
-        assertTrue(exprRules.get(0).ignoreSpaces);
         assertTrue(RuleMatcher.matches(exprRules, "app", "무료쿠폰으로 배송완료!"));
         assertTrue(RuleMatcher.matches(exprRules, "app", "무 료 쿠 폰\n배 송\u00a0완 료"));
         assertFalse(RuleMatcher.matches(exprRules, "app", "무료쿠폰 배송지연"));
         assertFalse(RuleMatcher.matches(exprRules, "app", "무료쿠폰 배송완료 직접수령"));
         assertFalse(RuleMatcher.matches(exprRules, "app", "무료쿠폰 배송완료", false, "직접수령"));
 
-        Rule exact = new Rule(2, "pkg", "App", "배송 완료\n안내", true, false, true, null, false, "", true);
+        Rule exact = new Rule(2, "pkg", "App", "배송 완료\n안내", true, false, true, null, false, "");
         List<Rule> exactRules = Collections.singletonList(exact);
         assertTrue(RuleMatcher.matches(exactRules, "pkg", "배송완료안내"));
         assertTrue(RuleMatcher.matches(exactRules, "pkg", "배 송  완료\r\n안\u3000내"));
         assertFalse(RuleMatcher.matches(exactRules, "pkg", "배송완료안내 추가"));
         assertFalse(RuleMatcher.matches(exactRules, "other", "배송완료안내"));
 
-        Rule literal = new Rule(3, "", "", "광고; 배송 완료", true, true, false, null, false, "", true);
+        Rule literal = new Rule(3, "", "", "광고; 배송 완료", true, true, false, null, false, "");
         List<Rule> literalRules = Collections.singletonList(literal);
         assertTrue(RuleMatcher.matches(literalRules, "app", "[광고;배송완료]"));
         assertFalse(RuleMatcher.matches(literalRules, "app", "광고 배송완료"));
 
-        // Default (ignoreSpaces = true) matches without spaces; explicit false preserves inner spaces.
-        Rule defaultRule = new Rule(4, "", "", "배송 완료", true);
-        assertTrue(defaultRule.ignoreSpaces);
-        assertTrue(RuleMatcher.matches(Collections.singletonList(defaultRule), "app", "배송완료"));
+        Rule plain = new Rule(4, "", "", "배송 완료", true);
+        assertTrue(RuleMatcher.matches(Collections.singletonList(plain), "app", "배송완료"));
+        assertTrue(RuleMatcher.matches(Collections.singletonList(plain), "app", "배 송  완 료"));
 
-        Rule strict = new Rule(6, "", "", "배송 완료", true, false, false, null, false, "", false);
-        assertFalse(strict.ignoreSpaces);
-        assertFalse(RuleMatcher.matches(Collections.singletonList(strict), "app", "배송완료"));
-        assertTrue(RuleMatcher.matches(Collections.singletonList(strict), "app", "배송 완료"));
-
-        // Blank rules normalize ignoreSpaces to false.
-        Rule blank = new Rule(5, "pkg", "App", "", true, false, true, null, true, "", true);
-        assertFalse(blank.ignoreSpaces);
+        // Blank rules still only match blank notifications.
+        Rule blank = new Rule(5, "pkg", "App", "", true, false, true, null, true, "");
+        assertFalse(RuleMatcher.matches(Collections.singletonList(blank), "pkg", "배송완료"));
     }
 
     @Test public void ignoreSpacesRespectsRedactedPublicVersionAndHandlesUnicode() {
-        Rule exactIgnore = new Rule(1, "com.kakao.talk", "카카오톡", "카카오 톡", true, false, true, null, false, "", true);
+        Rule exactIgnore = new Rule(1, "com.kakao.talk", "카카오톡", "카카오 톡", true, false, true, null, false, "");
         List<Rule> rules = Collections.singletonList(exactIgnore);
         assertEquals("카카오톡", FilterService.matchingText(rules, "com.kakao.talk", "카카오톡", ""));
         assertNull(FilterService.matchingText(rules, "com.kakao.talk", "카카오톡\n안녕하세요", "카카오톡"));
 
-        Rule emoji = new Rule(2, "", "", "🔥 특가 상품", true, false, false, null, false, "", true);
+        Rule emoji = new Rule(2, "", "", "🔥 특가 상품", true, false, false, null, false, "");
         assertTrue(RuleMatcher.matches(Collections.singletonList(emoji), "app", "오늘의🔥특가상품!"));
     }
 
@@ -160,10 +153,11 @@ public class RuleMatcherTest {
         assertTrue(RuleMatcher.matchesExpression("1,000원;결제", "결제 1,000원"));
         assertFalse(RuleMatcher.matchesExpression("1,000원;결제", "결제 1000원"));
     }
-    @Test public void trimsEachTermAndIgnoresCaseButKeepsInnerSpaces() {
+    @Test public void ignoresSpacesAndCaseAcrossTerms() {
         assertTrue(RuleMatcher.matchesExpression(" Sale ; TODAY ", "today SALE"));
         assertFalse(RuleMatcher.matchesExpression(" Sale ; TODAY ", "SALE"));
-        assertFalse(RuleMatcher.matchesExpression("배송 완료", "배송완료"));
+        assertTrue(RuleMatcher.matchesExpression("배송 완료", "배송완료"));
+        assertTrue(RuleMatcher.matchesExpression("배송 완료", "배 송\n완 료"));
     }
     @Test public void malformedExpressionsFailClosed() {
         for (String bad : new String[]{"", " ", ";", ";광고", "광고;", "광고;;이벤트",
