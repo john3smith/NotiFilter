@@ -52,13 +52,17 @@ final class RuleStoreChecks {
                 }
             }
 
-            // Existing saved rules without "ignoreSpaces" default to ignoreSpaces=true.
-            JSONObject legacyExisting = valid().put("phrase", "무료 배송");
-            prefs.edit().putString("rules", new JSONArray().put(legacyExisting).toString()).commit();
-            List<Rule> legacyLoaded = service.load();
-            if (legacyLoaded.size() != 1 || !legacyLoaded.get(0).ignoreSpaces
-                    || !RuleMatcher.matches(legacyLoaded, "com.example.scope", "무료배송 도착")) {
-                throw new AssertionError("Legacy rule did not default ignoreSpaces=true");
+            // Existing saved rules (without ignoreSpaces, or with legacy ignoreSpaces true/false) always ignore spaces.
+            for (Object legacyValue : new Object[]{null, Boolean.TRUE, Boolean.FALSE}) {
+                JSONObject legacyExisting = valid().put("phrase", "무료 배송").put("exceptions", "직접 수령");
+                if (legacyValue != null) legacyExisting.put("ignoreSpaces", legacyValue);
+                prefs.edit().putString("rules", new JSONArray().put(legacyExisting).toString()).commit();
+                List<Rule> legacyLoaded = service.load();
+                if (legacyLoaded.size() != 1
+                        || !RuleMatcher.matches(legacyLoaded, "com.example.scope", "무료배송 도착")
+                        || RuleMatcher.matches(legacyLoaded, "com.example.scope", "무료배송 직접수령")) {
+                    throw new AssertionError("Legacy rule did not always ignore spaces: " + legacyValue);
+                }
             }
 
             // Re-seed malformed fixture so unreadable-backup check runs below.
@@ -70,8 +74,7 @@ final class RuleStoreChecks {
             expected.add(new Rule(3, "", "모든 앱", "disabled", false));
             expected.add(new Rule(4, "", "모든 앱", "event", true));
             expected.add(new Rule(5, "com.example.exact", "EXACT APP", "only this", true, false, true));
-            expected.add(new Rule(6, "com.example.space", "SPACE APP", "무료 배송", true, false, false, null, false, "직접 수령", true));
-            expected.add(new Rule(7, "com.example.strict", "STRICT APP", "무료 배송", true, false, false, null, false, "", false));
+            expected.add(new Rule(6, "com.example.space", "SPACE APP", "무료 배송", true, false, false, null, false, "직접 수령"));
             // The last fixture is malformed: the UI must see that, and saving keeps the original.
             if (!ui.hasUnreadableRules()) throw new AssertionError("Unreadable rules not reported");
             String unreadable = prefs.getString("rules", "");
@@ -79,11 +82,12 @@ final class RuleStoreChecks {
             ui.save(expected);
             if (!unreadable.equals(prefs.getString(BACKUP, null)) || ui.hasUnreadableRules())
                 throw new AssertionError("Unreadable rules overwritten without a preserved original");
+            if (prefs.getString("rules", "").contains("ignoreSpaces"))
+                throw new AssertionError("Saved rules should not serialize ignoreSpaces");
             List<Rule> loaded = service.load();
-            if (loaded.size() != 7 || !loaded.get(0).packageName.equals("com.example.scope")
+            if (loaded.size() != 6 || !loaded.get(0).packageName.equals("com.example.scope")
                     || !loaded.get(1).packageName.isEmpty() || loaded.get(2).enabled
-                    || !loaded.get(4).exact || !loaded.get(4).ignoreSpaces
-                    || !loaded.get(5).ignoreSpaces || loaded.get(6).ignoreSpaces)
+                    || !loaded.get(4).exact)
                 throw new AssertionError("Valid scope/toggle round trip");
             if (!RuleMatcher.matches(loaded, "com.example.scope", "COUPON")
                     || RuleMatcher.matches(loaded, "com.example.other", "coupon")
@@ -95,12 +99,10 @@ final class RuleStoreChecks {
                     || !RuleMatcher.matches(loaded, "com.example.exact", "onlythis")
                     || RuleMatcher.matches(loaded, "com.example.exact", "only this extra")
                     || !RuleMatcher.matches(loaded, "com.example.space", "무료배송 도착")
-                    || RuleMatcher.matches(loaded, "com.example.space", "무료배송 직접수령")
-                    || RuleMatcher.matches(loaded, "com.example.strict", "무료배송 도착")
-                    || !RuleMatcher.matches(loaded, "com.example.strict", "무료 배송 도착"))
+                    || RuleMatcher.matches(loaded, "com.example.space", "무료배송 직접수령"))
                 throw new AssertionError("Valid matching regression");
             loaded.clear();
-            if (service.load().size() != 7) throw new AssertionError("Cache defensive copy");
+            if (service.load().size() != 6) throw new AssertionError("Cache defensive copy");
             expected.set(0, expected.get(0).withEnabled(false)); ui.save(expected);
             if (RuleMatcher.matches(service.load(), "com.example.scope", "coupon"))
                 throw new AssertionError("Service cache ignored updated UI preferences");

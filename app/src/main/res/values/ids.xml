@@ -13,7 +13,6 @@
     <item name="rule_exceptions" type="id" />
     <item name="rule_phrase" type="id" />
     <item name="rule_exact" type="id" />
-    <item name="rule_ignore_spaces" type="id" />
     <item name="active_notification_exact" type="id" />
     <item name="app_search" type="id" />
     <item name="app_load_status" type="id" />

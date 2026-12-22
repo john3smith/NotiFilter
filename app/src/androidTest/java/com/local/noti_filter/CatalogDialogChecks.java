@@ -5,9 +5,11 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.Switch;
+import android.widget.TextView;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +49,7 @@ final class CatalogDialogChecks {
             if(dialog==null || !dialog.isShowing())throw new AssertionError("No immediate dialog");
             RuleUiInstrumentation.ui(test,()->{
                 ((EditText)dialog.findViewById(R.id.rule_phrase)).setText("UNSAVED SYNTHETIC PHRASE");
-                if(!((Switch)dialog.findViewById(R.id.rule_ignore_spaces)).isChecked())throw new AssertionError("New rule ignoreSpaces not default ON");
+                if(containsText(dialog.getWindow().getDecorView(),"띄어쓰기 무시"))throw new AssertionError("Ignore spaces toggle/text still shown in add dialog");
                 Button choose=dialog.findViewById(R.id.rule_choose_app);choose.performClick();choose.performClick();
             });
             AlertDialog picker=(AlertDialog)RuleUiInstrumentation.field(activity,"appPickerDialog");
@@ -67,17 +69,17 @@ final class CatalogDialogChecks {
             AlertDialog edit=(AlertDialog)RuleUiInstrumentation.field(activity,"addRuleDialog");
             RuleUiInstrumentation.ui(test,()->{
                 if(!((Button)edit.findViewById(R.id.rule_choose_app)).getText().toString().contains(fixture.appName))throw new AssertionError("Removed app scope lost");
+                if(containsText(edit.getWindow().getDecorView(),"띄어쓰기 무시"))throw new AssertionError("Ignore spaces toggle/text still shown in edit dialog");
                 ((EditText)edit.findViewById(R.id.rule_phrase)).setText("UPDATED SYNTHETIC");
                 ((EditText)edit.findViewById(R.id.rule_exceptions)).setText("VIP;urgent");
-                Switch ignoreSpaces=edit.findViewById(R.id.rule_ignore_spaces);
-                if(ignoreSpaces==null || !ignoreSpaces.isChecked())throw new AssertionError("Ignore spaces default state");
-                ignoreSpaces.performClick();
-                if(ignoreSpaces.isChecked())throw new AssertionError("Ignore spaces toggle click failed");
                 edit.getButton(AlertDialog.BUTTON_POSITIVE).performClick();edit.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             });test.waitForIdleSync();
+            RuleUiInstrumentation.ui(test,()->{
+                if(containsText(activity.getWindow().getDecorView(),"띄어쓰기 무시"))throw new AssertionError("Ignore spaces text still shown in rule list");
+            });
             List<Rule> saved=store.load();Rule found=null;int count=0;
             for(Rule r:saved)if(r.id==fixture.id){found=r;count++;}
-            if(count!=1 || found.ignoreSpaces || !found.exceptions.equals("VIP;urgent") || found.enabled || !found.packageName.equals(fixture.packageName) || !found.phrase.equals("UPDATED SYNTHETIC"))throw new AssertionError("Scope/toggle/save: count="+count+" enabled="+(found==null?"missing":found.enabled)+" ignoreSpaces="+(found==null?"missing":found.ignoreSpaces)+" package="+(found==null?"missing":found.packageName)+" phrase="+(found==null?"missing":found.phrase));
+            if(count!=1 || !found.exceptions.equals("VIP;urgent") || found.enabled || !found.packageName.equals(fixture.packageName) || !found.phrase.equals("UPDATED SYNTHETIC"))throw new AssertionError("Scope/toggle/save: count="+count+" enabled="+(found==null?"missing":found.enabled)+" package="+(found==null?"missing":found.packageName)+" phrase="+(found==null?"missing":found.phrase));
             String cache=c.getSharedPreferences("app_names_v1",Context.MODE_PRIVATE).getString("catalog","");
             org.json.JSONObject data=new org.json.JSONObject(cache);
             if(data.getInt("version")!=1 || data.getJSONArray("apps").length()!=catalog.snapshot().size())throw new AssertionError("Name cache missing");
@@ -91,6 +93,20 @@ final class CatalogDialogChecks {
             c.getSharedPreferences("filter_rules",Context.MODE_PRIVATE).edit().putString("rules",raw).commit();
             if(!raw.equals(c.getSharedPreferences("filter_rules",Context.MODE_PRIVATE).getString("rules","[]")))throw new AssertionError("Fixture restoration mismatch");
         }
+    }
+    private static boolean containsText(View view,String needle){
+        if(view==null)return false;
+        CharSequence desc=view.getContentDescription();
+        if(desc!=null && desc.toString().contains(needle))return true;
+        if(view instanceof TextView){
+            CharSequence text=((TextView)view).getText();
+            if(text!=null && text.toString().contains(needle))return true;
+        }
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)if(containsText(group.getChildAt(i),needle))return true;
+        }
+        return false;
     }
     private static Bundle bundle(String value){Bundle b=new Bundle();b.putString("stream",value+" OK\n");return b;}
 }

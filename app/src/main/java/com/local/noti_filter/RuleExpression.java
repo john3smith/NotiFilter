@@ -14,7 +14,6 @@ final class RuleExpression {
                 }
             };
     private final String[] terms;
-    private volatile String[] compactTerms;
     private RuleExpression(String[] terms) { this.terms = terms; }
 
     static synchronized RuleExpression compile(String expression) {
@@ -30,8 +29,8 @@ final class RuleExpression {
         if (expression.trim().isEmpty()) return null;
         String[] terms = expression.split(AND, -1);
         for (int i = 0; i < terms.length; i++) {
-            terms[i] = terms[i].trim().toLowerCase(Locale.ROOT);
-            if (isBlank(terms[i])) return null;
+            terms[i] = Rule.stripSpaces(terms[i].toLowerCase(Locale.ROOT));
+            if (terms[i].isEmpty()) return null;
         }
         return terms;
     }
@@ -46,20 +45,8 @@ final class RuleExpression {
     }
     boolean valid() { return terms != null; }
     boolean matchesNormalized(String text) {
-        return matchesNormalized(text, false);
-    }
-    boolean matchesNormalized(String text, boolean ignoreSpaces) {
         if (terms == null) return false;
-        String[] targets = ignoreSpaces ? compactTerms() : terms;
-        for (String term : targets) if (!text.contains(term)) return false;
+        for (String term : terms) if (!text.contains(term)) return false;
         return true;
-    }
-    private String[] compactTerms() {
-        String[] result = compactTerms;
-        if (result != null) return result;
-        result = new String[terms.length];
-        for (int i = 0; i < terms.length; i++) result[i] = Rule.stripSpaces(terms[i]);
-        compactTerms = result;
-        return result;
     }
 }

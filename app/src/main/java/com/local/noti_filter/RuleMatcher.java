@@ -13,22 +13,19 @@ public final class RuleMatcher {
     static boolean matches(List<Rule> rules, String sourcePackage, String notificationText,
                            boolean includeExact, String alternateText) {
         if (rules == null || sourcePackage == null || notificationText == null) return false;
-        String haystack = notificationText.toLowerCase(Locale.ROOT);
-        String alternate = alternateText == null ? "" : alternateText.toLowerCase(Locale.ROOT);
         String compactHaystack = null;
         String compactAlternate = null;
         for (Rule rule : rules) {
             if (!rule.enabled || rule.phrase.isEmpty()) continue;
             if (!includeExact && rule.exact) continue;
             if (!rule.packageName.isEmpty() && !rule.packageName.equals(sourcePackage)) continue;
-            if (rule.ignoreSpaces) {
-                if (compactHaystack == null) compactHaystack = Rule.stripSpaces(haystack);
-                if (compactAlternate == null) compactAlternate = Rule.stripSpaces(alternate);
-                if (rule.matchesNormalized(compactHaystack)
-                        && !rule.excludes(compactHaystack, compactAlternate)) return true;
-            } else {
-                if (rule.matchesNormalized(haystack) && !rule.excludes(haystack, alternate)) return true;
+            if (compactHaystack == null) {
+                compactHaystack = Rule.stripSpaces(notificationText.toLowerCase(Locale.ROOT));
+                compactAlternate = alternateText == null ? ""
+                        : Rule.stripSpaces(alternateText.toLowerCase(Locale.ROOT));
             }
+            if (rule.matchesNormalized(compactHaystack)
+                    && !rule.excludes(compactHaystack, compactAlternate)) return true;
         }
         return false;
     }
@@ -38,6 +35,6 @@ public final class RuleMatcher {
     }
     public static boolean matchesExpression(String expression, String notificationText) {
         return notificationText != null && RuleExpression.compile(expression)
-                .matchesNormalized(notificationText.toLowerCase(Locale.ROOT));
+                .matchesNormalized(Rule.stripSpaces(notificationText.toLowerCase(Locale.ROOT)));
     }
 }

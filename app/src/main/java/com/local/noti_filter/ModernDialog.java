@@ -17,13 +17,11 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
-import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 /** Shared modern card styling for AlertDialogs and form controls without external dependencies. */
@@ -292,48 +290,7 @@ final class ModernDialog {
         return card;
     }
 
-    static LinearLayout toggleOptionCard(Context context, Switch toggle, String title, String description) {
-        LinearLayout card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setMinimumHeight(dp(context, 56));
-        card.setPadding(dp(context, 14), dp(context, 10), dp(context, 8), dp(context, 10));
-
-        LinearLayout labels = new LinearLayout(context);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        TextView titleView = new TextView(context);
-        titleView.setText(title);
-        titleView.setTextSize(14);
-        titleView.setTextColor(INK);
-        titleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        labels.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
-
-        if (description != null && !description.isEmpty()) {
-            TextView descView = new TextView(context);
-            descView.setText(description);
-            descView.setTextSize(12);
-            descView.setTextColor(MUTED);
-            descView.setLineSpacing(dp(context, 1), 1f);
-            LinearLayout.LayoutParams dpParams = new LinearLayout.LayoutParams(-1, -2);
-            dpParams.topMargin = dp(context, 2);
-            labels.addView(descView, dpParams);
-        }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        lp.rightMargin = dp(context, 6);
-        card.addView(labels, lp);
-
-        toggle.setText("");
-        toggle.setContentDescription(title);
-        card.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
-
-        updateOptionCard(context, card, toggle);
-        card.setOnClickListener(v -> {
-            if (toggle.isEnabled()) toggle.performClick();
-        });
-        return card;
-    }
-
-    static void updateOptionCard(Context context, LinearLayout card, CompoundButton check) {
+    static void updateOptionCard(Context context, LinearLayout card, CheckBox check) {
         boolean enabled = check.isEnabled();
         boolean checked = check.isChecked();
         int fill = !enabled ? SURFACE_DISABLED : checked ? SURFACE_SELECTED : SURFACE_MUTED;

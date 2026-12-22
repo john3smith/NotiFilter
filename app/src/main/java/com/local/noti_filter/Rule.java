@@ -12,7 +12,6 @@ public final class Rule {
     public final boolean enabled;
     public final boolean literal;
     public final boolean exact;
-    public final boolean ignoreSpaces;
     private final String compactPhrase;
     final String notificationKey;
     final boolean matchBlank;
@@ -44,12 +43,6 @@ public final class Rule {
 
     Rule(long id, String packageName, String appName, String phrase, boolean enabled,
          boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions) {
-        this(id, packageName, appName, phrase, enabled, literal, exact, notificationKey, matchBlank, exceptions, true);
-    }
-
-    Rule(long id, String packageName, String appName, String phrase, boolean enabled,
-         boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions,
-         boolean ignoreSpaces) {
         this.id = id;
         this.packageName = packageName == null ? "" : packageName;
         this.appName = appName == null ? "" : appName;
@@ -61,14 +54,12 @@ public final class Rule {
                 && notificationKey != null && !notificationKey.isEmpty() ? notificationKey : null;
         this.matchBlank = exact && this.phrase.isEmpty() && (notificationKey == null
                 ? matchBlank : this.notificationKey != null);
-        this.ignoreSpaces = !this.phrase.isEmpty() && ignoreSpaces;
-        this.compactPhrase = this.ignoreSpaces ? stripSpaces(this.phrase.toLowerCase(Locale.ROOT)) : "";
+        this.compactPhrase = stripSpaces(this.phrase.toLowerCase(Locale.ROOT));
         this.exceptions = normalizeLineEndings(exceptions).trim();
         excludedTerms = this.exceptions.isEmpty() ? new String[0]
                 : this.exceptions.toLowerCase(Locale.ROOT).split("[;\n]");
         for (int i = 0; i < excludedTerms.length; i++) {
-            excludedTerms[i] = this.ignoreSpaces
-                    ? stripSpaces(excludedTerms[i]) : excludedTerms[i].trim();
+            excludedTerms[i] = stripSpaces(excludedTerms[i]);
         }
     }
 
@@ -79,7 +70,7 @@ public final class Rule {
 
     public Rule withEnabled(boolean value) {
         return new Rule(id, packageName, appName, phrase, value, literal, exact,
-                notificationKey, matchBlank, exceptions, ignoreSpaces);
+                notificationKey, matchBlank, exceptions);
     }
 
     boolean matchesBlankNotification(String sourcePackage, String key) {
@@ -127,22 +118,16 @@ public final class Rule {
 
     boolean matchesNormalized(String text) {
         if (exact) {
-            if (phrase.isEmpty()) return false;
-            return ignoreSpaces
-                    ? text.equals(compactPhrase)
-                    : normalizeLineEndings(text).trim().equals(phrase.toLowerCase(Locale.ROOT));
+            return !phrase.isEmpty() && text.equals(compactPhrase);
         }
         if (literal) {
-            if (phrase.isEmpty()) return false;
-            return ignoreSpaces
-                    ? text.contains(compactPhrase)
-                    : normalizeLineEndings(text).contains(phrase.toLowerCase(Locale.ROOT));
+            return !phrase.isEmpty() && text.contains(compactPhrase);
         }
         RuleExpression expression = compiledExpression;
         if (expression == null) {
             expression = RuleExpression.compile(phrase);
             compiledExpression = expression;
         }
-        return expression.matchesNormalized(text, ignoreSpaces);
+        return expression.matchesNormalized(text);
     }
 }
