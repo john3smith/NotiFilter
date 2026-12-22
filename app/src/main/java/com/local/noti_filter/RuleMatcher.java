@@ -15,11 +15,20 @@ public final class RuleMatcher {
         if (rules == null || sourcePackage == null || notificationText == null) return false;
         String haystack = notificationText.toLowerCase(Locale.ROOT);
         String alternate = alternateText == null ? "" : alternateText.toLowerCase(Locale.ROOT);
+        String compactHaystack = null;
+        String compactAlternate = null;
         for (Rule rule : rules) {
             if (!rule.enabled || rule.phrase.isEmpty()) continue;
             if (!includeExact && rule.exact) continue;
             if (!rule.packageName.isEmpty() && !rule.packageName.equals(sourcePackage)) continue;
-            if (rule.matchesNormalized(haystack) && !rule.excludes(haystack, alternate)) return true;
+            if (rule.ignoreSpaces) {
+                if (compactHaystack == null) compactHaystack = Rule.stripSpaces(haystack);
+                if (compactAlternate == null) compactAlternate = Rule.stripSpaces(alternate);
+                if (rule.matchesNormalized(compactHaystack)
+                        && !rule.excludes(compactHaystack, compactAlternate)) return true;
+            } else {
+                if (rule.matchesNormalized(haystack) && !rule.excludes(haystack, alternate)) return true;
+            }
         }
         return false;
     }

@@ -12,6 +12,8 @@ public final class Rule {
     public final boolean enabled;
     public final boolean literal;
     public final boolean exact;
+    public final boolean ignoreSpaces;
+    private final String compactPhrase;
     final String notificationKey;
     final boolean matchBlank;
     // Bound to this immutable rule's lifetime, independent of shared-cache eviction.
@@ -42,10 +44,12 @@ public final class Rule {
 
     Rule(long id, String packageName, String appName, String phrase, boolean enabled,
          boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions) {
-        this.exceptions = normalizeLineEndings(exceptions).trim();
-        excludedTerms = this.exceptions.isEmpty() ? new String[0]
-                : this.exceptions.toLowerCase(Locale.ROOT).split("[;\n]");
-        for (int i = 0; i < excludedTerms.length; i++) excludedTerms[i] = excludedTerms[i].trim();
+        this(id, packageName, appName, phrase, enabled, literal, exact, notificationKey, matchBlank, exceptions, false);
+    }
+
+    Rule(long id, String packageName, String appName, String phrase, boolean enabled,
+         boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions,
+         boolean ignoreSpaces) {
         this.id = id;
         this.packageName = packageName == null ? "" : packageName;
         this.appName = appName == null ? "" : appName;
@@ -57,6 +61,15 @@ public final class Rule {
                 && notificationKey != null && !notificationKey.isEmpty() ? notificationKey : null;
         this.matchBlank = exact && this.phrase.isEmpty() && (notificationKey == null
                 ? matchBlank : this.notificationKey != null);
+        this.ignoreSpaces = !this.phrase.isEmpty() && ignoreSpaces;
+        this.compactPhrase = this.ignoreSpaces ? stripSpaces(this.phrase.toLowerCase(Locale.ROOT)) : "";
+        this.exceptions = normalizeLineEndings(exceptions).trim();
+        excludedTerms = this.exceptions.isEmpty() ? new String[0]
+                : this.exceptions.toLowerCase(Locale.ROOT).split("[;\n]");
+        for (int i = 0; i < excludedTerms.length; i++) {
+            excludedTerms[i] = this.ignoreSpaces
+                    ? stripSpaces(excludedTerms[i]) : excludedTerms[i].trim();
+        }
     }
 
     // Preserve punctuation in untouched notification text, including existing literal rules.
@@ -65,7 +78,8 @@ public final class Rule {
     }
 
     public Rule withEnabled(boolean value) {
-        return new Rule(id, packageName, appName, phrase, value, literal, exact, notificationKey, matchBlank, exceptions);
+        return new Rule(id, packageName, appName, phrase, value, literal, exact,
+                notificationKey, matchBlank, exceptions, ignoreSpaces);
     }
 
     boolean matchesBlankNotification(String sourcePackage, String key) {
@@ -75,7 +89,33 @@ public final class Rule {
     }
 
     static String normalizeLineEndings(String value) {
+        if (value == null) return "";
         return value.indexOf('\r') < 0 ? value : value.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    static String stripSpaces(String value) {
+        if (value == null || value.isEmpty()) return "";
+        int first = -1;
+        for (int i = 0; i < value.length();) {
+            int c = value.codePointAt(i);
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+                first = i;
+                break;
+            }
+            i += Character.charCount(c);
+        }
+        if (first < 0) return value;
+        StringBuilder out = new StringBuilder(value.length());
+        out.append(value, 0, first);
+        for (int i = first; i < value.length();) {
+            int c = value.codePointAt(i);
+            int len = Character.charCount(c);
+            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c)) {
+                out.append(value, i, i + len);
+            }
+            i += len;
+        }
+        return out.toString();
     }
 
     boolean excludes(String text, String alternate) {
@@ -87,18 +127,22 @@ public final class Rule {
 
     boolean matchesNormalized(String text) {
         if (exact) {
-            return !phrase.isEmpty()
-                    && normalizeLineEndings(text).trim().equals(phrase.toLowerCase(Locale.ROOT));
+            if (phrase.isEmpty()) return false;
+            return ignoreSpaces
+                    ? text.equals(compactPhrase)
+                    : normalizeLineEndings(text).trim().equals(phrase.toLowerCase(Locale.ROOT));
         }
         if (literal) {
-            return !phrase.isEmpty()
-                    && normalizeLineEndings(text).contains(phrase.toLowerCase(Locale.ROOT));
+            if (phrase.isEmpty()) return false;
+            return ignoreSpaces
+                    ? text.contains(compactPhrase)
+                    : normalizeLineEndings(text).contains(phrase.toLowerCase(Locale.ROOT));
         }
         RuleExpression expression = compiledExpression;
         if (expression == null) {
             expression = RuleExpression.compile(phrase);
             compiledExpression = expression;
         }
-        return expression.matchesNormalized(text);
+        return expression.matchesNormalized(text, ignoreSpaces);
     }
 }

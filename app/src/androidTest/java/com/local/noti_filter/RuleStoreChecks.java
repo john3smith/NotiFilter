@@ -42,7 +42,7 @@ final class RuleStoreChecks {
             if (!ui.load().isEmpty()) failures.add("partially accepted array"); else rejected++;
 
             // Malformed optional boolean flags must also fail closed.
-            for (String opt : new String[]{"literal", "exact"}) {
+            for (String opt : new String[]{"literal", "exact", "ignoreSpaces"}) {
                 for (Object value : new Object[]{JSONObject.NULL, "true", 1}) {
                     JSONObject item = valid().put(opt, value);
                     String raw = new JSONArray().put(item).toString();
@@ -58,6 +58,7 @@ final class RuleStoreChecks {
             expected.add(new Rule(3, "", "모든 앱", "disabled", false));
             expected.add(new Rule(4, "", "모든 앱", "event", true));
             expected.add(new Rule(5, "com.example.exact", "EXACT APP", "only this", true, false, true));
+            expected.add(new Rule(6, "com.example.space", "SPACE APP", "무료 배송", true, false, false, null, false, "직접 수령", true));
             // The last fixture is malformed: the UI must see that, and saving keeps the original.
             if (!ui.hasUnreadableRules()) throw new AssertionError("Unreadable rules not reported");
             String unreadable = prefs.getString("rules", "");
@@ -66,9 +67,9 @@ final class RuleStoreChecks {
             if (!unreadable.equals(prefs.getString(BACKUP, null)) || ui.hasUnreadableRules())
                 throw new AssertionError("Unreadable rules overwritten without a preserved original");
             List<Rule> loaded = service.load();
-            if (loaded.size() != 5 || !loaded.get(0).packageName.equals("com.example.scope")
+            if (loaded.size() != 6 || !loaded.get(0).packageName.equals("com.example.scope")
                     || !loaded.get(1).packageName.isEmpty() || loaded.get(2).enabled
-                    || !loaded.get(4).exact)
+                    || !loaded.get(4).exact || loaded.get(4).ignoreSpaces || !loaded.get(5).ignoreSpaces)
                 throw new AssertionError("Valid scope/toggle round trip");
             if (!RuleMatcher.matches(loaded, "com.example.scope", "COUPON")
                     || RuleMatcher.matches(loaded, "com.example.other", "coupon")
@@ -77,10 +78,12 @@ final class RuleStoreChecks {
                     || RuleMatcher.matches(loaded, "com.example.other", "sale")
                     || RuleMatcher.matches(loaded, "com.example.other", "disabled")
                     || !RuleMatcher.matches(loaded, "com.example.exact", "only this")
-                    || RuleMatcher.matches(loaded, "com.example.exact", "only this extra"))
+                    || RuleMatcher.matches(loaded, "com.example.exact", "only this extra")
+                    || !RuleMatcher.matches(loaded, "com.example.space", "무료배송 도착")
+                    || RuleMatcher.matches(loaded, "com.example.space", "무료배송 직접수령"))
                 throw new AssertionError("Valid matching regression");
             loaded.clear();
-            if (service.load().size() != 5) throw new AssertionError("Cache defensive copy");
+            if (service.load().size() != 6) throw new AssertionError("Cache defensive copy");
             expected.set(0, expected.get(0).withEnabled(false)); ui.save(expected);
             if (RuleMatcher.matches(service.load(), "com.example.scope", "coupon"))
                 throw new AssertionError("Service cache ignored updated UI preferences");

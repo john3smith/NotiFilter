@@ -759,6 +759,50 @@ public final class MainActivity extends Activity {
         return toggle;
     }
 
+    private LinearLayout badgeRow(boolean exact, boolean ignoreSpaces) {
+        int gap = dp(6);
+        LinearLayout row = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                int total = 0, count = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (child.getVisibility() == GONE) continue;
+                    child.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    total += child.getMeasuredWidth();
+                    count++;
+                }
+                int required = total + Math.max(0, count - 1) * gap;
+                boolean stacked = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED && required > available;
+                setOrientation(stacked ? VERTICAL : HORIZONTAL);
+                int visible = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (child.getVisibility() == GONE) continue;
+                    LayoutParams p = (LayoutParams) child.getLayoutParams();
+                    p.width = LayoutParams.WRAP_CONTENT;
+                    p.height = LayoutParams.WRAP_CONTENT;
+                    p.leftMargin = !stacked && visible > 0 ? gap : 0;
+                    p.topMargin = stacked && visible > 0 ? dp(4) : 0;
+                    visible++;
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        if (exact) {
+            row.addView(ModernDialog.badge(this, "정확히 일치",
+                    ModernDialog.SURFACE_TINT, ModernDialog.BLUE_DARK),
+                    new LinearLayout.LayoutParams(-2, -2));
+        }
+        if (ignoreSpaces) {
+            row.addView(ModernDialog.badge(this, "띄어쓰기 무시",
+                    ModernDialog.SURFACE_TINT, ModernDialog.BLUE_DARK),
+                    new LinearLayout.LayoutParams(-2, -2));
+        }
+        return row;
+    }
+
     private void addRuleCard(Rule rule, LinearLayout parent) {
         LinearLayout box = card();
         root.removeView(box);
@@ -789,15 +833,15 @@ public final class MainActivity extends Activity {
         names.setFocusable(true);
         String ruleSummary = rule.matchBlank ? blankRuleLabel(rule)
                 : rule.exact ? "정확히 일치: " + rule.phrase : "포함 문구: " + rule.phrase;
+        String optionInfo = rule.ignoreSpaces ? " · 띄어쓰기 무시" : "";
         String exceptionInfo = rule.exceptions.isEmpty() ? "" : "\n예외: " + rule.exceptions;
-        names.setContentDescription("규칙 수정: " + rule.appName + " " + ruleSummary + exceptionInfo);
+        names.setContentDescription("규칙 수정: " + rule.appName + " " + ruleSummary + optionInfo + exceptionInfo);
         names.setOnClickListener(v -> editRule.run());
-        if (rule.exact) {
-            TextView badge = ModernDialog.badge(this, "정확히 일치",
-                    ModernDialog.SURFACE_TINT, ModernDialog.BLUE_DARK);
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+        if (rule.exact || rule.ignoreSpaces) {
+            LinearLayout badges = badgeRow(rule.exact, rule.ignoreSpaces);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
             bp.bottomMargin = dp(4);
-            names.addView(badge, bp);
+            names.addView(badges, bp);
         }
         TextView phrase = text(rule.exact && !rule.matchBlank ? rule.phrase : ruleSummary,
                 15, INK, false);
@@ -811,7 +855,7 @@ public final class MainActivity extends Activity {
         Switch enabled = toggleSwitch();
         enabled.setId(R.id.rule_enabled);
         enabled.setChecked(rule.enabled);
-        enabled.setContentDescription(rule.appName + " " + ruleSummary + exceptionInfo + " 규칙 활성화");
+        enabled.setContentDescription(rule.appName + " " + ruleSummary + optionInfo + exceptionInfo + " 규칙 활성화");
         row.addView(enabled);
         box.addView(row);
         enabled.setOnCheckedChangeListener((v, value) -> {
@@ -848,6 +892,7 @@ public final class MainActivity extends Activity {
         String appLabel = rule.packageName.isEmpty() ? "모든 앱" : (rule.appName.isEmpty() ? rule.packageName : rule.appName);
         String summary = rule.matchBlank ? blankRuleLabel(rule)
                 : rule.exact ? "정확히 일치: " + rule.phrase : "포함 문구: " + rule.phrase;
+        if (rule.ignoreSpaces) summary += "\n옵션: 띄어쓰기 무시";
         if (!rule.exceptions.isEmpty()) summary += "\n예외: " + rule.exceptions;
         AlertDialog confirmation = ModernDialog.builder(this, "규칙 삭제", null)
                 .setView(ModernDialog.messageBody(this,
@@ -883,6 +928,7 @@ public final class MainActivity extends Activity {
         final boolean editing = prefilled && !fromNotification;
         final boolean initialLiteral = fromNotification || (prefilled && original.literal);
         final boolean initialExact = prefilled && original.exact;
+        final boolean initialIgnoreSpaces = prefilled && original.ignoreSpaces;
         List<AppOption> apps = installedApps();
         final AppOption[] selected = {apps.get(0)};
         final boolean[] blankConfirmed = {false};
@@ -985,6 +1031,16 @@ public final class MainActivity extends Activity {
         exactParams.topMargin = dp(8);
         content.addView(exactCard, exactParams);
 
+        Switch ignoreSpacesToggle = toggleSwitch();
+        ignoreSpacesToggle.setId(R.id.rule_ignore_spaces);
+        ignoreSpacesToggle.setChecked(initialIgnoreSpaces);
+        LinearLayout ignoreSpacesCard = ModernDialog.toggleOptionCard(this, ignoreSpacesToggle,
+                "띄어쓰기 무시",
+                "띄어쓰기와 줄바꿈을 무시하고 문구만 일치하면 적용합니다.");
+        LinearLayout.LayoutParams ignoreSpacesParams = new LinearLayout.LayoutParams(-1, -2);
+        ignoreSpacesParams.topMargin = dp(8);
+        content.addView(ignoreSpacesCard, ignoreSpacesParams);
+
         Runnable syncForm = () -> {
             boolean exactMode = exactCheck.isChecked();
             if (exactMode) {
@@ -1004,11 +1060,13 @@ public final class MainActivity extends Activity {
                 phraseLabel.setText("포함 문구 · ; 로 AND (모두 포함)");
             }
             ModernDialog.updateOptionCard(this, exactCard, exactCheck);
+            ModernDialog.updateOptionCard(this, ignoreSpacesCard, ignoreSpacesToggle);
         };
         exactCheck.setOnCheckedChangeListener((buttonView, isChecked) -> {
             phrase.setError(null);
             syncForm.run();
         });
+        ignoreSpacesToggle.setOnCheckedChangeListener((buttonView, isChecked) -> syncForm.run());
         help.setOnClickListener(v -> showRuleHelp());
         syncForm.run();
 
@@ -1056,6 +1114,7 @@ public final class MainActivity extends Activity {
                 boolean blank = RuleExpression.isBlank(value);
                 if (blank) exactCheck.setChecked(true);
                 boolean exactMode = exactCheck.isChecked();
+                boolean ignoreSpacesMode = !blank && ignoreSpacesToggle.isChecked();
                 boolean literalMode = !exactMode && initialLiteral
                         && original.keepLiteralOnEdit(value);
                 String notificationKey = prefilled && blank
@@ -1103,11 +1162,13 @@ public final class MainActivity extends Activity {
                     }
                     savedRule = new Rule(original.id, selected[0].packageName, selected[0].label,
                             blank ? "" : value, rules.get(index).enabled,
-                            literalMode, exactMode, notificationKey, blank, exceptions.getText().toString());
+                            literalMode, exactMode, notificationKey, blank,
+                            exceptions.getText().toString(), ignoreSpacesMode);
                     rules.set(index, savedRule);
                 } else {
                     savedRule = new Rule(RuleStore.nextId(rules, System.currentTimeMillis()), selected[0].packageName,
-                            selected[0].label, blank ? "" : value, true, literalMode, exactMode, notificationKey, blank, exceptions.getText().toString());
+                            selected[0].label, blank ? "" : value, true, literalMode, exactMode,
+                            notificationKey, blank, exceptions.getText().toString(), ignoreSpacesMode);
                     rules.add(savedRule);
                 }
                 store.save(rules);
@@ -1304,9 +1365,11 @@ public final class MainActivity extends Activity {
                 + "• 정확히 같은 알람만 제거\n"
                 + "알림의 전체 내용(제목·본문)이 입력한 문구와 정확히 일치할 때만 제거합니다. "
                 + "세미콜론(;)도 기호 그대로 비교합니다.\n\n"
+                + "• 띄어쓰기 무시\n"
+                + "포함 문구·일치 문구·예외 문구를 비교할 때 띄어쓰기와 줄바꿈을 무시하고 글자만 일치하면 적용합니다.\n\n"
                 + "• 공통 안내\n"
                 + "문구 앞뒤 공백은 무시하고 영문 대소문자는 구분하지 않습니다. "
-                + "문구 안의 띄어쓰기와 쉼표(,)는 그대로 비교합니다.";
+                + "기본적으로는 문구 안의 띄어쓰기와 쉼표(,)를 그대로 비교하며, ‘띄어쓰기 무시’를 켜면 해당 규칙에서 띄어쓰기와 줄바꿈을 무시합니다.";
         AlertDialog help = ModernDialog.builder(this, "문구 조건 사용법", null)
                 .setView(ModernDialog.messageBody(this, guide))
                 .setPositiveButton("확인", null).create();

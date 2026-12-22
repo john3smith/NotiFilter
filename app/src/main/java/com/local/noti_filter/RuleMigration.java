@@ -66,6 +66,7 @@ final class RuleMigration {
 
     private static Rule copy(Rule rule, long id, String phrase) {
         return new Rule(id, rule.packageName, rule.appName, phrase, rule.enabled,
-                rule.literal, rule.exact, rule.notificationKey, rule.matchBlank, rule.exceptions);
+                rule.literal, rule.exact, rule.notificationKey, rule.matchBlank,
+                rule.exceptions, rule.ignoreSpaces);
     }
 }
