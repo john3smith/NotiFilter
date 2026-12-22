@@ -114,7 +114,7 @@ public final class RuleStore {
                     item.optString("app"), item.getString("phrase"), item.getBoolean("enabled"),
                     item.optBoolean("literal", false), item.optBoolean("exact", false),
                     item.optString("notificationKey", null), item.optBoolean("matchBlank", false),
-                    item.optString("exceptions", ""), item.optBoolean("ignoreSpaces", false)));
+                    item.optString("exceptions", ""), item.optBoolean("ignoreSpaces", true)));
         }
         return result;
     }
@@ -150,12 +150,28 @@ public final class RuleStore {
                 item.put("enabled", rule.enabled);
                 item.put("literal", rule.literal);
                 item.put("exact", rule.exact);
-                if (rule.ignoreSpaces) item.put("ignoreSpaces", true);
+                if (!rule.phrase.isEmpty() && !rule.ignoreSpaces) item.put("ignoreSpaces", false);
                 if (rule.notificationKey != null) item.put("notificationKey", rule.notificationKey);
                 else if (rule.matchBlank) item.put("matchBlank", true);
                 array.put(item);
             } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
         }
         return array.toString();
+    }
+
+    /** Accepts canonical JSON as well as v1.0.43 backups that wrote "ignoreSpaces":true explicitly. */
+    static boolean matchesCanonicalOrLegacyIgnoreSpaces(String json, List<Rule> rules) throws JSONException {
+        String canonical = encode(rules);
+        if (json.equals(canonical)) return true;
+        JSONArray array = new JSONArray(json);
+        boolean stripped = false;
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.getJSONObject(i);
+            if (Boolean.TRUE.equals(item.opt("ignoreSpaces"))) {
+                item.remove("ignoreSpaces");
+                stripped = true;
+            }
+        }
+        return stripped && array.toString().equals(canonical);
     }
 }
