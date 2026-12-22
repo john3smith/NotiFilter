@@ -928,7 +928,7 @@ public final class MainActivity extends Activity {
         final boolean editing = prefilled && !fromNotification;
         final boolean initialLiteral = fromNotification || (prefilled && original.literal);
         final boolean initialExact = prefilled && original.exact;
-        final boolean initialIgnoreSpaces = prefilled && original.ignoreSpaces;
+        final boolean initialIgnoreSpaces = !prefilled || original.ignoreSpaces;
         List<AppOption> apps = installedApps();
         final AppOption[] selected = {apps.get(0)};
         final boolean[] blankConfirmed = {false};
@@ -1365,11 +1365,11 @@ public final class MainActivity extends Activity {
                 + "• 정확히 같은 알람만 제거\n"
                 + "알림의 전체 내용(제목·본문)이 입력한 문구와 정확히 일치할 때만 제거합니다. "
                 + "세미콜론(;)도 기호 그대로 비교합니다.\n\n"
-                + "• 띄어쓰기 무시\n"
+                + "• 띄어쓰기 무시 (기본 켜짐)\n"
                 + "포함 문구·일치 문구·예외 문구를 비교할 때 띄어쓰기와 줄바꿈을 무시하고 글자만 일치하면 적용합니다.\n\n"
                 + "• 공통 안내\n"
                 + "문구 앞뒤 공백은 무시하고 영문 대소문자는 구분하지 않습니다. "
-                + "기본적으로는 문구 안의 띄어쓰기와 쉼표(,)를 그대로 비교하며, ‘띄어쓰기 무시’를 켜면 해당 규칙에서 띄어쓰기와 줄바꿈을 무시합니다.";
+                + "쉼표(,)는 그대로 비교하며, ‘띄어쓰기 무시’를 끄면 해당 규칙에서는 문구 안의 띄어쓰기도 그대로 비교합니다.";
         AlertDialog help = ModernDialog.builder(this, "문구 조건 사용법", null)
                 .setView(ModernDialog.messageBody(this, guide))
                 .setPositiveButton("확인", null).create();

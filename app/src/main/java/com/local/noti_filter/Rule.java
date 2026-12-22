@@ -44,7 +44,7 @@ public final class Rule {
 
     Rule(long id, String packageName, String appName, String phrase, boolean enabled,
          boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions) {
-        this(id, packageName, appName, phrase, enabled, literal, exact, notificationKey, matchBlank, exceptions, false);
+        this(id, packageName, appName, phrase, enabled, literal, exact, notificationKey, matchBlank, exceptions, true);
     }
 
     Rule(long id, String packageName, String appName, String phrase, boolean enabled,

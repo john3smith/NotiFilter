@@ -39,7 +39,7 @@ final class RuleBackupFile {
         String json = file.getJSONArray("rules").toString();
         if (!digest(json).equals(file.getString("sha256"))) throw new IOException();
         List<Rule> rules = RuleStore.parseStrict(json);
-        if (!json.equals(RuleStore.encode(rules))) throw new IOException();
+        if (!RuleStore.matchesCanonicalOrLegacyIgnoreSpaces(json, rules)) throw new IOException();
         HashSet<Long> ids = new HashSet<>();
         for (Rule rule : rules) {
             if (rule.id == Long.MAX_VALUE || !ids.add(rule.id)) throw new IOException();

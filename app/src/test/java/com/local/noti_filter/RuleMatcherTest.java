@@ -30,10 +30,15 @@ public class RuleMatcherTest {
         assertTrue(RuleMatcher.matches(literalRules, "app", "[광고;배송완료]"));
         assertFalse(RuleMatcher.matches(literalRules, "app", "광고 배송완료"));
 
-        // Default (ignoreSpaces = false) still preserves inner spaces.
-        Rule strict = new Rule(4, "", "", "배송 완료", true);
+        // Default (ignoreSpaces = true) matches without spaces; explicit false preserves inner spaces.
+        Rule defaultRule = new Rule(4, "", "", "배송 완료", true);
+        assertTrue(defaultRule.ignoreSpaces);
+        assertTrue(RuleMatcher.matches(Collections.singletonList(defaultRule), "app", "배송완료"));
+
+        Rule strict = new Rule(6, "", "", "배송 완료", true, false, false, null, false, "", false);
         assertFalse(strict.ignoreSpaces);
         assertFalse(RuleMatcher.matches(Collections.singletonList(strict), "app", "배송완료"));
+        assertTrue(RuleMatcher.matches(Collections.singletonList(strict), "app", "배송 완료"));
 
         // Blank rules normalize ignoreSpaces to false.
         Rule blank = new Rule(5, "pkg", "App", "", true, false, true, null, true, "", true);
