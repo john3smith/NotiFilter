@@ -454,7 +454,7 @@ public final class MainActivity extends Activity {
             }
         }
 
-        TextView foot = text("안내: 알림을 24시간씩 숨기며, 필터 작동 중 다시 나타나면 다시 숨깁니다. 일시정지·규칙 해제 후에도 이미 숨긴 알림은 시간이 끝난 뒤 나타날 수 있습니다. 일부 시스템 알림은 숨길 수 없습니다.", 12, MUTED, false);
+        TextView foot = text("텔레그램은 규칙에 맞는 개별 알림만 한 번 지우고 묶음 요약은 남깁니다. 다른 앱은 24시간씩 숨깁니다. 이미 숨긴 알림은 일시정지하거나 규칙을 꺼도 시간이 지나야 다시 나타날 수 있습니다.", 12, MUTED, false);
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
         fp.topMargin = dp(8);
         root.addView(foot, fp);
