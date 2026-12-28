@@ -119,17 +119,77 @@ public final class RuleStore {
                     || (item.has("notificationKey") && !(item.get("notificationKey") instanceof String))) {
                 throw new JSONException("Invalid rule scope, phrase or enabled value");
             }
+            int profile = integer(item, "profile", 0);
+            int start = integer(item, "start", -1), end = integer(item, "end", -1);
+            if (profile < 0 || profile > 2 || !RuleOptions.valid(start, end)
+                    || (item.has("any") && !(item.get("any") instanceof Boolean))
+                    || (item.optBoolean("any") && (item.optBoolean("exact") || item.optBoolean("literal"))))
+                throw new JSONException("Invalid rule options");
             result.add(new Rule(item.getLong("id"), item.getString("package"),
                     item.optString("app"), item.getString("phrase"), item.getBoolean("enabled"),
                     item.optBoolean("literal", false), item.optBoolean("exact", false),
                     item.optString("notificationKey", null), item.optBoolean("matchBlank", false),
-                    item.optString("exceptions", ""), item.optBoolean("snooze24h", legacySnooze)));
+                    item.optString("exceptions", ""), item.optBoolean("snooze24h", legacySnooze),
+                    new RuleOptions(item.optBoolean("any"), profile, start, end)));
         }
         return result;
     }
 
-    public synchronized void save(List<Rule> rules) {
-        SharedPreferences.Editor editor = prefs.edit();
+    private static int integer(JSONObject item, String key, int fallback) throws JSONException {
+        if (!item.has(key)) return fallback;
+        if (!(item.get(key) instanceof Integer)) throw new JSONException("Invalid numeric option");
+        return item.getInt(key);
+    }
+
+    String protections() { return prefs.getString("protect", ""); }
+
+    void protect(String value) {
+        SharedPreferences.Editor edit = prefs.edit().putString("protect", value);
+        if (prefs.contains(RuleBackupJob.URI)) RuleBackupJob.mark(edit, System.currentTimeMillis());
+        edit.apply();
+        if (prefs.contains(RuleBackupJob.URI)) RuleBackupJob.schedule(app);
+    }
+
+    long count(long id) { return prefs.getLong("hits." + id, 0); }
+    void hit(long id) { prefs.edit().putLong("hits." + id, count(id) + 1).apply(); }
+
+    static final String DELETED = "lastDeleted", PREVIOUS = "beforeRestore";
+    static final String BACKUP = "backup.previous";
+    List<Rule> snapshot(String key) {
+        if (!prefs.contains(key)) return null;
+        try { return parseStrict(prefs.getString(key, "")); }
+        catch (JSONException bad) { return null; }
+    }
+
+    void delete(List<Rule> remaining, List<Rule> removed) {
+        save(remaining, prefs.edit().putString(DELETED, encode(removed)));
+    }
+
+    boolean undoDelete() {
+        List<Rule> current = load(), removed = snapshot(DELETED);
+        if (removed == null || cachedCorrupt) return false;
+        for (Rule old : removed) for (Rule existing : current) if (old.id == existing.id) return false;
+        current.addAll(removed);
+        save(current, prefs.edit().remove(DELETED));
+        return true;
+    }
+
+    void restore(List<Rule> incoming, String protection) {
+        List<Rule> current = load();
+        SharedPreferences.Editor edit = prefs.edit().remove(DELETED);
+        if (!cachedCorrupt) edit.putString(PREVIOUS, encode(current))
+                .putString(PREVIOUS + ".protect", protections());
+        if (protection != null) {
+            edit.putString("protect", protection);
+            if (prefs.contains(RuleBackupJob.URI)) RuleBackupJob.mark(edit, System.currentTimeMillis());
+        }
+        save(incoming, edit);
+        if (prefs.contains(RuleBackupJob.URI)) RuleBackupJob.schedule(app);
+    }
+
+    public synchronized void save(List<Rule> rules) { save(rules, prefs.edit()); }
+
+    private synchronized void save(List<Rule> rules, SharedPreferences.Editor editor) {
         String previous = prefs.getString(KEY_RULES, null);
         if (previous != null && !prefs.contains(KEY_CORRUPT_BACKUP)) {
             try {
@@ -161,6 +221,12 @@ public final class RuleStore {
                 item.put("exact", rule.exact);
                 // Omit false so older backups retain their canonical encoding.
                 if (rule.snooze24h) item.put("snooze24h", true);
+                if (rule.options.any) item.put("any", true);
+                if (rule.options.profile != 0) item.put("profile", rule.options.profile);
+                if (rule.options.start >= 0) {
+                    item.put("start", rule.options.start);
+                    item.put("end", rule.options.end);
+                }
                 if (rule.notificationKey != null) item.put("notificationKey", rule.notificationKey);
                 else if (rule.matchBlank) item.put("matchBlank", true);
                 array.put(item);

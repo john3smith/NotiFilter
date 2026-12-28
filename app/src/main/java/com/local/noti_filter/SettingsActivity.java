@@ -101,6 +101,32 @@ public final class SettingsActivity extends Activity {
         LinearLayout.LayoutParams permissionParams = new LinearLayout.LayoutParams(-1, -2); permissionParams.topMargin = dp(14);
         access.addView(permission, permissionParams); permission.setOnClickListener(view -> showAccessDisclosure());
 
+        RuleStore store = new RuleStore(this);
+        LinearLayout safety = card();
+        safety.addView(text("알림 보호", 17, INK, true));
+        safety.addView(text("공통 예외 문구가 있으면 모든 규칙보다 먼저 알림을 남깁니다.", 14, MUTED, false));
+        action(safety, store.protections().isEmpty() ? "공통 예외 문구 추가" : "공통 예외 문구 수정", () -> {
+            android.widget.EditText input = new android.widget.EditText(this);
+            ModernDialog.styleInput(this, input);
+            input.setSingleLine(false);
+            input.setMinLines(3);
+            input.setHint("예: 인증번호;긴급;결제");
+            input.setText(store.protections());
+            ScrollView wrap = new ScrollView(this);
+            wrap.setPadding(dp(20), dp(6), dp(20), dp(10));
+            wrap.addView(input);
+            showSettingsDialog(ModernDialog.builder(this, "공통 예외 문구", "세미콜론이나 줄바꿈으로 구분합니다. 비우면 해제됩니다.")
+                    .setView(wrap).setNegativeButton("취소", null).setPositiveButton("저장", (d, w) -> {
+                        store.protect(input.getText().toString().trim());
+                        render();
+                    }).create());
+        });
+        List<Rule> deleted = store.snapshot(RuleStore.DELETED);
+        if (deleted != null) action(safety, "마지막 삭제 복구 · " + deleted.size() + "개", () ->
+                confirm("삭제한 규칙 복구", "현재 규칙을 유지하고 마지막으로 삭제한 규칙을 다시 추가합니다.", "복구", () -> {
+                    toast(store.undoDelete() ? "삭제한 규칙을 복구했습니다." : "규칙이 변경되어 복구할 수 없습니다.");
+                    render();
+                }));
         backupCard();
 
         LinearLayout look = card(); look.addView(text("배경 투명도", 17, INK, true));
@@ -147,7 +173,7 @@ public final class SettingsActivity extends Activity {
         updateStatus();
         box.addView(text("파일 선택창에서 Google Drive를 선택하세요. 처음에 한 번 저장하고, "
                 + "이후 마지막 규칙 변경 5분 뒤 같은 파일을 갱신합니다. 절전 중에는 늦어질 수 있습니다."
-                + "\n규칙 문구와 앱 정보가 암호화되지 않은 파일로 저장됩니다. 비공개 폴더를 사용하세요. 처리 이력은 제외됩니다.",
+                + "\n공통 예외와 규칙 문구, 앱 정보가 암호화되지 않은 파일로 저장됩니다. 비공개 폴더를 사용하세요. 처리 이력은 제외됩니다.",
                 13, MUTED, false));
         boolean linked = prefs(this).contains(URI);
         action(box, linked ? "백업 파일 변경" : "Google Drive에 백업 설정", () -> pick(CREATE));
@@ -158,6 +184,19 @@ public final class SettingsActivity extends Activity {
                             .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
         }
         action(box, "파일에서 규칙 복원", () -> pick(RESTORE));
+        localRestore(box, RuleStore.BACKUP, "이전 백업 복원");
+        localRestore(box, RuleStore.PREVIOUS, "복원 전 상태로 돌아가기");
+        if (prefs(this).contains(RuleStore.DELETED) || prefs(this).contains(RuleStore.BACKUP)
+                || prefs(this).contains(RuleStore.PREVIOUS)) {
+            action(box, "기기 내 복구 사본 삭제", () -> confirm("복구 사본 삭제",
+                    "최근 삭제한 규칙과 이전 백업, 복원 전 사본을 삭제합니다. 현재 규칙과 연결한 백업 파일은 유지합니다.",
+                    "삭제", () -> {
+                        prefs(this).edit().remove(RuleStore.DELETED).remove(RuleStore.BACKUP)
+                                .remove(RuleStore.BACKUP + ".protect").remove("backup.previous.time")
+                                .remove(RuleStore.PREVIOUS).remove(RuleStore.PREVIOUS + ".protect").apply();
+                        render();
+                    }));
+        }
         if (linked) action(box, "자동 백업 해제", () -> confirm("자동 백업을 해제할까요?",
                 "예약을 취소합니다. 이미 저장된 파일은 삭제되지 않습니다.", "해제", () -> {
                     String old = prefs(this).getString(URI, null);
@@ -187,6 +226,25 @@ public final class SettingsActivity extends Activity {
         if (last > 0) status += "\n마지막 파일 저장 " + fmt.format(new Date(last));
         if (!notifyEnabled) status += "\n백업 진행 알림이 꺼져 있습니다.";
         backupState.setText(status);
+    }
+
+    private void localRestore(LinearLayout box, String key, String title) {
+        RuleStore store = new RuleStore(this);
+        if (!prefs(this).contains(key)) return;
+        action(box, title, () -> {
+            List<Rule> copy = store.snapshot(key);
+            if (copy == null) { toast("저장된 사본을 읽을 수 없습니다."); return; }
+            String protection = prefs(this).getString(key + ".protect", null);
+            String date = key.equals(RuleStore.BACKUP) ? DateFormat.getDateTimeInstance().format(
+                    new Date(prefs(this).getLong("backup.previous.time", 0))) + " 교체 전 사본. " : "";
+            confirm(title, date + "현재 규칙 전체를 " + copy.size() + "개로 교체합니다. "
+                    + (protection == null ? "공통 예외는 유지됩니다." : "공통 예외도 복원됩니다.")
+                    + " 자동 백업을 켰다면 파일도 갱신됩니다.", "복원", () -> {
+                        store.restore(copy, protection);
+                        toast("규칙을 복원했습니다.");
+                        render();
+                    });
+        });
     }
 
     private void action(LinearLayout box, String label, Runnable run) {
@@ -252,15 +310,19 @@ public final class SettingsActivity extends Activity {
                     getContentResolver().takePersistableUriPermission(uri, ACCESS);
                     runOnUiThread(() -> connect(uri));
                 } else {
-                    List<Rule> rules = RuleBackupFile.parse(RuleBackupFile.read(this, uri));
+                    byte[] dataBytes = RuleBackupFile.read(this, uri);
+                    List<Rule> rules = RuleBackupFile.parse(dataBytes);
+                    String protection = RuleBackupFile.protection(dataBytes);
                     runOnUiThread(() -> {
                         busy = false;
                         if (isFinishing() || isDestroyed()) return;
                         confirm("규칙을 복원할까요?", "현재 규칙 전체를 파일의 규칙 " + rules.size()
-                                + "개로 교체합니다. 복원한 규칙은 바로 사용됩니다."
+                                + "개로 교체합니다. "
+                                + (protection == null ? "공통 예외는 유지됩니다." : "공통 예외도 복원됩니다.")
                                 + (prefs(this).contains(URI) ? " 자동 백업 파일도 5분 후 갱신됩니다." : ""),
                                 "복원", () -> {
-                                    new RuleStore(this).save(rules);
+                                    new RuleStore(this).restore(rules, protection);
+                                    render();
                                     toast("규칙 " + rules.size() + "개를 복원했습니다.");
                                 });
                     });

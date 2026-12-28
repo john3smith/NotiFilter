@@ -3,6 +3,7 @@ package com.local.noti_filter;
 import java.util.Locale;
 
 public final class Rule {
+    final RuleOptions options;
     public final long id;
     public final String packageName;
     public final String appName;
@@ -51,6 +52,14 @@ public final class Rule {
     Rule(long id, String packageName, String appName, String phrase, boolean enabled,
          boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions,
          boolean snooze24h) {
+        this(id, packageName, appName, phrase, enabled, literal, exact, notificationKey,
+                matchBlank, exceptions, snooze24h, RuleOptions.DEFAULT);
+    }
+
+    Rule(long id, String packageName, String appName, String phrase, boolean enabled,
+         boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions,
+         boolean snooze24h, RuleOptions options) {
+        this.options = options;
         this.snooze24h = snooze24h;
         this.id = id;
         this.packageName = packageName == null ? "" : packageName;
@@ -79,7 +88,12 @@ public final class Rule {
 
     public Rule withEnabled(boolean value) {
         return new Rule(id, packageName, appName, phrase, value, literal, exact,
-                notificationKey, matchBlank, exceptions, snooze24h);
+                notificationKey, matchBlank, exceptions, snooze24h, options);
+    }
+
+    String description() {
+        return (matchBlank ? "문구 없음" : (exact ? "정확히 " : options.any ? "하나 이상 " : "포함 ") + phrase)
+                + " · " + options.summary();
     }
 
     boolean matchesBlankNotification(String sourcePackage, String key) {
@@ -137,6 +151,6 @@ public final class Rule {
             expression = RuleExpression.compile(phrase);
             compiledExpression = expression;
         }
-        return expression.matchesNormalized(text);
+        return expression.matchesNormalized(text, options.any);
     }
 }

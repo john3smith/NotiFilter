@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 public final class RuleUiInstrumentation extends Instrumentation {
+    private boolean safetyChecks;
     private boolean backupChecks;
     private boolean catalogChecks;
     private boolean groupDeleteChecks;
@@ -22,6 +23,7 @@ public final class RuleUiInstrumentation extends Instrumentation {
     private boolean ruleStoreChecks;
     @Override public void onCreate(Bundle args) {
         groupDeleteChecks = args != null && "true".equals(args.getString("groupDeleteChecks"));
+        safetyChecks = args != null && "true".equals(args.getString("safetyChecks"));
         backupChecks=args!=null && "true".equals(args.getString("backupChecks"));ruleStoreChecks=args!=null && "true".equals(args.getString("ruleStoreChecks"));historyLoadChecks=args!=null && "true".equals(args.getString("historyLoadChecks"));historyChecks=args!=null && "true".equals(args.getString("historyChecks"));catalogChecks=args!=null && "true".equals(args.getString("catalogChecks"));sortChecks=args!=null && "true".equals(args.getString("sortChecks"));super.onCreate(args);start(); }
     static Object field(Object owner,String name) throws Exception {
         Field f=owner.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(owner);
@@ -50,6 +52,12 @@ public final class RuleUiInstrumentation extends Instrumentation {
             }
             screen=(MainActivity)startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             MainActivity activity=screen;waitForIdleSync();ArrayList<Long> times=new ArrayList<>();
+            if (safetyChecks) {
+                SafetyChecks.run(this, activity);
+                result.putString("stream","PASS options, preview, pause, save, search and recovery\n");
+                finish(android.app.Activity.RESULT_OK,result);
+                return;
+            }
             if (groupDeleteChecks) {
                 GroupDeleteChecks.run(this, activity);
                 result.putString("stream","PASS group deletion and cancellation\n");

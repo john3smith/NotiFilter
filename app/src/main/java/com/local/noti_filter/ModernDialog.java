@@ -157,11 +157,16 @@ final class ModernDialog {
 
     private static void styleActionButton(Context context, Button button, boolean primary, boolean destructive) {
         button.setAllCaps(false);
+        button.setSingleLine(false);
+        button.setMaxLines(Integer.MAX_VALUE);
+        button.setEllipsize(null);
+        button.setMinimumWidth(0);
+        button.setMinWidth(0);
         button.setTextSize(14);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setMinHeight(dp(context, 44));
         button.setMinimumHeight(dp(context, 44));
-        button.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
+        button.setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10));
         button.setStateListAnimator(null);
         button.setElevation(0);
         button.setTranslationZ(0);
