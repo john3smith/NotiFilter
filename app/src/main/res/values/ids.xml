@@ -7,6 +7,7 @@
     <item name="active_notification_status" type="id" />
     <item name="main_settings" type="id" />
     <item name="settings_notification_access" type="id" />
+    <item name="settings_snooze" type="id" />
     <item name="settings_privacy" type="id" />
     <item name="settings_back" type="id" />
     <item name="rule_choose_app" type="id" />

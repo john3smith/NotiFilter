@@ -12,6 +12,7 @@ public final class RuleStore {
     private static final String PREFS = "filter_rules";
     private static final String KEY_RULES = "rules";
     private static final String KEY_PAUSED = "paused";
+    private static final String KEY_SNOOZE = "snooze_24h";
     private static final String KEY_SORT = "sort_order";
     // Absent = legacy "," AND / ";" OR grammar; 2 = ";" AND only.
     private static final String KEY_FORMAT = "rules_format";
@@ -33,6 +34,8 @@ public final class RuleStore {
 
     public boolean isPaused() { return prefs.getBoolean(KEY_PAUSED, false); }
     public void setPaused(boolean value) { prefs.edit().putBoolean(KEY_PAUSED, value).apply(); }
+    public boolean snoozeEnabled() { return prefs.getBoolean(KEY_SNOOZE, false); }
+    public void setSnoozeEnabled(boolean enabled) { prefs.edit().putBoolean(KEY_SNOOZE, enabled).apply(); }
     public RuleOrder.Mode sortOrder() { return RuleOrder.Mode.fromKey(prefs.getString(KEY_SORT, "newest")); }
     public void setSortOrder(RuleOrder.Mode mode) { prefs.edit().putString(KEY_SORT, mode.key).apply(); }
 
