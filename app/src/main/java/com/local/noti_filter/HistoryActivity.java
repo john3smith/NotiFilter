@@ -163,6 +163,17 @@ public final class HistoryActivity extends Activity {
             TextView time = label(format.format(new Date(item.time)), 12, false);
             time.setTextColor(ModernDialog.MUTED);
             content.addView(time);
+            if (item.ruleLabel != null) {
+                TextView method = label(item.snooze ? "24시간 숨김" : "한 번 지우기", 14, true);
+                method.setTextColor(ModernDialog.BLUE_DARK);
+                content.addView(method);
+                if (item.snooze) {
+                    long until = item.time + 86_400_000L;
+                    content.addView(label((until > System.currentTimeMillis() ? "예상 종료 " : "예상 종료 지남 · ")
+                            + format.format(new Date(until)), 13, false));
+                }
+                content.addView(label("규칙 · " + item.ruleLabel, 13, false));
+            } else content.addView(label("이전 기록 · 처리 방식 미상", 13, false));
             TextView pkg = label(item.pkg, 11, false);
             pkg.setTextColor(ModernDialog.HINT);
             content.addView(pkg);

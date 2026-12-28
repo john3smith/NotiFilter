@@ -72,6 +72,8 @@ public final class MainActivity extends Activity {
     private long backgroundBitmapVersion = -1;
     private long backgroundLoadingVersion = -1;
     private int backgroundRequest;
+    private String ruleQuery = "";
+    private AlertDialog reviewDialog;
     private boolean destroying;
     // Edits in the background dialog stay staged until 저장; 취소 leaves everything unchanged.
     private AlertDialog backgroundDialog;
@@ -117,6 +119,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         // Keep staged files for a recreated activity; abandoned ones are swept on the next fresh open.
         destroying = true;
+        if (reviewDialog != null) reviewDialog.dismiss();
         photoRequest++;
         backgroundRequest++;
         if (backgroundDialog != null) backgroundDialog.dismiss();
@@ -295,6 +298,7 @@ public final class MainActivity extends Activity {
         controlRow.addView(controlLabel, new LinearLayout.LayoutParams(0, -2, 1));
         Switch paused = toggleSwitch();
         paused.setId(R.id.filter_paused);
+        paused.setSaveEnabled(false);
         paused.setChecked(store.isPaused());
         controlRow.addView(paused);
         control.addView(controlRow);
@@ -329,6 +333,15 @@ public final class MainActivity extends Activity {
         sortPanel.setOrientation(LinearLayout.VERTICAL);
         sortPanel.setPadding(dp(12), dp(10), dp(12), dp(6));
         sortPanel.setBackground(shape(frameColor(Color.rgb(239, 242, 246)), 12));
+        Button search = button(ruleQuery.isEmpty() ? "규칙 검색" : "검색 중 · " + ruleQuery, false);
+        search.setId(R.id.rule_search);
+        search.setOnClickListener(v -> searchRules());
+        sortPanel.addView(search, new LinearLayout.LayoutParams(-1, -2));
+        if (!ruleQuery.isEmpty()) {
+            Button reset = button("검색 해제", false);
+            reset.setOnClickListener(v -> { ruleQuery = ""; render(); });
+            sortPanel.addView(reset, new LinearLayout.LayoutParams(-1, -2));
+        }
         sortPanel.addView(text("목록 정렬", 12, MUTED, true));
         RuleOrder.Mode selectedOrder=store.sortOrder();
         int[] sortIds={R.id.sort_newest,R.id.sort_oldest,R.id.sort_name};
@@ -360,11 +373,12 @@ public final class MainActivity extends Activity {
         sortPanel.addView(sortRow,sortOptions);
         root.addView(sortPanel,sortParams);
 
-        List<Rule> rules = RuleOrder.sorted(store.load(),selectedOrder);
+        List<Rule> rules = new ArrayList<>(RuleOrder.sorted(store.load(),selectedOrder));
+        if (!ruleQuery.isEmpty()) rules.removeIf(rule -> !RulePreview.contains(rule, ruleQuery));
         if (rules.isEmpty()) {
             LinearLayout empty = card();
-            empty.addView(text("아직 규칙이 없습니다", 17, INK, true));
-            TextView hint = text("‘규칙 추가’를 눌러 앱과 포함 문구를 지정해 주세요.", 14, MUTED, false);
+            empty.addView(text(ruleQuery.isEmpty() ? "아직 규칙이 없습니다" : "검색 결과가 없습니다", 17, INK, true));
+            TextView hint = text(ruleQuery.isEmpty() ? "‘규칙 추가’를 눌러 앱과 포함 문구를 지정해 주세요." : "검색어를 바꾸거나 검색을 해제해 주세요.", 14, MUTED, false);
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
             hp.topMargin = dp(7);
             empty.addView(hint, hp);
@@ -372,7 +386,8 @@ public final class MainActivity extends Activity {
             java.util.Map<String, List<Rule>> groups = new java.util.LinkedHashMap<>();
             for (Rule rule : rules)
                 groups.computeIfAbsent(rule.packageName, key -> new ArrayList<>()).add(rule);
-            expandedApps.retainAll(groups.keySet());
+            if (ruleQuery.isEmpty()) expandedApps.retainAll(groups.keySet());
+            else expandedApps.addAll(groups.keySet());
             for (java.util.Map.Entry<String, List<Rule>> group : groups.entrySet()) {
                 String key = group.getKey();
                 List<Rule> members = group.getValue();
@@ -438,7 +453,7 @@ public final class MainActivity extends Activity {
                     toggle.setContentDescription(name + ", 규칙 " + members.size() + "개, " + (open ? "접기" : "펼치기"));
                     contents.setVisibility(open ? View.VISIBLE : View.GONE);
                 };
-                groupHeader.setOnLongClickListener(v -> {
+                if (ruleQuery.isEmpty()) groupHeader.setOnLongClickListener(v -> {
                     showDeleteConfirmation("규칙 전체 삭제", "‘" + name + "’ 항목의 규칙 "
                             + members.size() + "개를 모두 삭제할까요?\n다른 항목의 규칙은 유지됩니다.", members);
                     return true;
@@ -845,6 +860,8 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
         pp.topMargin = dp(2);
         names.addView(phrase, pp);
+        names.addView(text((rule.options.any ? "하나 이상 · " : "") + rule.options.summary()
+                + " · 처리 " + store.count(rule.id) + "회", 13, MUTED, false));
         if (rule.snooze24h) names.addView(text(getString(R.string.snooze_title), 14, BLUE, true));
         if (!exceptionInfo.isEmpty()) names.addView(text(exceptionInfo.trim(), 14, MUTED, false));
         LinearLayout.LayoutParams namesParams = new LinearLayout.LayoutParams(0, -2, 1);
@@ -852,6 +869,8 @@ public final class MainActivity extends Activity {
         row.addView(names, namesParams);
         Switch enabled = toggleSwitch();
         enabled.setId(R.id.rule_enabled);
+        // Repeated view IDs must never restore another card's toggle during recreation.
+        enabled.setSaveEnabled(false);
         enabled.setChecked(rule.enabled);
         enabled.setContentDescription(rule.appName + " " + ruleSummary + actionInfo + exceptionInfo + " 규칙 활성화");
         row.addView(enabled);
@@ -924,7 +943,7 @@ public final class MainActivity extends Activity {
         detail.setLineSpacing(dp(3), 1f);
         detail.setPadding(0, dp(12), 0, dp(8));
         body.addView(detail);
-        body.addView(text("삭제하면 되돌릴 수 없습니다.", 13, 0xFFB91C1C, true));
+        body.addView(text("설정에서 마지막으로 삭제한 규칙 묶음을 복구할 수 있습니다.", 13, 0xFFB91C1C, true));
 
         LinearLayout actions = new LinearLayout(this);
         actions.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -952,7 +971,7 @@ public final class MainActivity extends Activity {
             String key = targets.get(0).packageName;
             int before = rules.size();
             rules.removeIf(item -> key.equals(item.packageName) && ids.contains(item.id));
-            if (before - rules.size() == targets.size()) store.save(rules);
+            if (before - rules.size() == targets.size()) store.delete(rules, targets);
             else Toast.makeText(this, "규칙이 변경되었습니다. 다시 확인해 주세요.", Toast.LENGTH_SHORT).show();
             render();
         });
@@ -965,15 +984,61 @@ public final class MainActivity extends Activity {
         cancel.requestFocus();
     }
 
+    private void searchRules() {
+        EditText input = new EditText(this);
+        ModernDialog.styleInput(this, input);
+        input.setSingleLine(true);
+        input.setHint("앱 이름, 문구, 예외");
+        input.setText(ruleQuery);
+        input.setSelection(input.length());
+        ScrollView box = new ScrollView(this);
+        box.setPadding(dp(18), dp(6), dp(18), dp(10));
+        box.addView(input);
+        reviewDialog = ModernDialog.builder(this, "규칙 검색", null).setView(box)
+                .setPositiveButton("검색", (d, w) -> {
+                    ruleQuery = input.getText().toString().trim();
+                    render();
+                    root.post(() -> {
+                        View search = findViewById(R.id.rule_search);
+                        if (search != null) ((ScrollView)root.getParent()).scrollTo(0, ((View)search.getParent()).getTop());
+                    });
+                }).setNegativeButton("취소", null).create();
+        ModernDialog.show(reviewDialog, false);
+    }
+
+    private CheckBox option(LinearLayout panel, int id, String name, String hint, boolean checked) {
+        CheckBox check = new CheckBox(this);
+        check.setId(id);
+        check.setChecked(checked);
+        LinearLayout card = ModernDialog.optionCard(this, check, name, hint);
+        check.setOnCheckedChangeListener((btn, on) -> ModernDialog.updateOptionCard(this, card, check));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(8);
+        panel.addView(card, params);
+        return check;
+    }
+
+    private Button timeButton(LinearLayout times, String label, int[] minutes, int index, int id) {
+        Button b = button(label + " " + RuleOptions.clock(minutes[index]), false);
+        b.setId(id);
+        b.setOnClickListener(v -> new android.app.TimePickerDialog(this, (picker, hour, minute) -> {
+            minutes[index] = hour * 60 + minute;
+            b.setText(getString(R.string.rule_time_label, label, RuleOptions.clock(minutes[index])));
+        }, minutes[index] / 60, minutes[index] % 60, true).show());
+        times.addView(b, new LinearLayout.LayoutParams(-1, -2));
+        return b;
+    }
+
     private void showAddDialog() {
         showRuleDialog(null);
     }
 
     private void showRuleDialog(Rule original) {
-        showRuleDialog(original, false);
+        showRuleDialog(original, null);
     }
 
-    private void showRuleDialog(Rule original, boolean fromNotification) {
+    private void showRuleDialog(Rule original, FilterService.ActiveNotification source) {
+        boolean fromNotification = source != null;
         // Add and edit share one dialog owner, including rapid repeated taps.
         if (addRuleDialog != null || activeNotificationsDialog != null || isFinishing() || isDestroyed()) return;
         final boolean prefilled = original != null;
@@ -1091,8 +1156,48 @@ public final class MainActivity extends Activity {
                 ModernDialog.updateOptionCard(this, snoozeCard, snoozeCheck));
         content.addView(snoozeCard, new LinearLayout.LayoutParams(exactParams));
 
+        RuleOptions initial = editing ? original.options : RuleOptions.DEFAULT;
+        CheckBox any = option(content, R.id.rule_any, "하나 이상 포함 (OR)",
+                "세미콜론으로 나눈 문구 중 하나만 있어도 적용합니다. 끄면 모두 있어야 합니다.", initial.any);
+        CheckBox schedule = option(content, R.id.rule_schedule, "시간대 지정",
+                "매일 기기 시간 기준으로 시작부터 종료 직전까지 검사합니다.", initial.start >= 0);
+        LinearLayout times = new LinearLayout(this);
+        times.setOrientation(LinearLayout.VERTICAL);
+        int[] minutes = {initial.start < 0 ? 1320 : initial.start, initial.end < 0 ? 420 : initial.end};
+        timeButton(times, "시작", minutes, 0, R.id.rule_start);
+        timeButton(times, "종료", minutes, 1, R.id.rule_end);
+        times.setVisibility(schedule.isChecked() ? View.VISIBLE : View.GONE);
+        schedule.setOnCheckedChangeListener((v, on) -> {
+            ModernDialog.updateOptionCard(this, (LinearLayout)schedule.getParent(), schedule);
+            times.setVisibility(on ? View.VISIBLE : View.GONE);
+        });
+        content.addView(times);
+        content.addView(ModernDialog.sectionLabel(this, "프로필 범위"));
+        android.widget.RadioGroup profiles = new android.widget.RadioGroup(this);
+        int[] scopeIds = {View.generateViewId(), View.generateViewId(), View.generateViewId()};
+        String[] labels = {"모든 프로필", "이 프로필만", "다른 프로필만"};
+        for (int i = 0; i < labels.length; i++) {
+            android.widget.RadioButton radio = new android.widget.RadioButton(this);
+            radio.setId(scopeIds[i]);
+            radio.setText(labels[i]);
+            radio.setTextColor(INK);
+            radio.setSingleLine(false);
+            radio.setMinHeight(dp(48));
+            profiles.addView(radio, new android.widget.RadioGroup.LayoutParams(-1, -2));
+        }
+        profiles.check(scopeIds[initial.profile]);
+        content.addView(profiles);
+        content.addView(text("다른 프로필은 Android가 전달한 업무·보안폴더 등의 알림을 함께 뜻합니다.", 13, MUTED, false));
+        CheckBox applyOnce = fromNotification && store.isPaused()
+                ? option(content, R.id.rule_apply_once, "지금 한 번 적용", "일시정지를 유지하며 이 규칙에 맞는 현재 알림을 처리합니다.", false)
+                : null;
+        if (source != null) {
+            if (!source.clearable) content.addView(text("고정 알림은 한 번 지우기로 처리할 수 없습니다.", 14, INK, true));
+            if (source.publicRow) content.addView(text("내용 숨김 표시는 원문이 있을 때 포함 조건으로만 검사합니다.", 14, INK, true));
+        }
         Runnable syncForm = () -> {
             boolean exactMode = exactCheck.isChecked();
+            ((View)any.getParent()).setVisibility(exactMode ? View.GONE : View.VISIBLE);
             if (exactMode) {
                 phrase.setSingleLine(false);
                 phrase.setMaxLines(4);
@@ -1103,11 +1208,11 @@ public final class MainActivity extends Activity {
                 phrase.setSingleLine(false);
                 phrase.setMaxLines(4);
                 phrase.setHint("알림 문구 그대로 입력");
-                phraseLabel.setText("포함 문구 · 수정 시 ; 로 구분하면 모두 포함");
+                phraseLabel.setText("포함 문구 · 수정 시 세미콜론으로 구분");
             } else {
                 phrase.setSingleLine(true);
                 phrase.setHint("예: 택배;배송");
-                phraseLabel.setText("포함 문구 · ; 로 AND (모두 포함)");
+                phraseLabel.setText("포함 문구 · 세미콜론으로 구분");
             }
             ModernDialog.updateOptionCard(this, exactCard, exactCheck);
         };
@@ -1124,7 +1229,7 @@ public final class MainActivity extends Activity {
                         prefilled ? "차단 규칙 수정" : "차단 규칙 추가",
                         "선택한 앱에서 조건에 맞는 알림을 자동으로 숨깁니다.")
                 .setView(formScroll).setNegativeButton("취소", null)
-                .setPositiveButton(prefilled ? "저장" : "추가", null).create();
+                .setPositiveButton(editing && !original.enabled ? "저장" : "미리보기", null).create();
         addRuleDialog = dialog;
         AppCatalog.Listener listener=(available,busy,failed)->{
             if(addRuleDialog!=dialog || !dialog.isShowing() || isDestroyed())return;
@@ -1162,7 +1267,15 @@ public final class MainActivity extends Activity {
                 boolean blank = RuleExpression.isBlank(value);
                 if (blank) exactCheck.setChecked(true);
                 boolean exactMode = exactCheck.isChecked();
-                boolean literalMode = !exactMode && initialLiteral
+                boolean useAny = !exactMode && any.isChecked();
+                if (schedule.isChecked() && minutes[0] == minutes[1]) {
+                    Toast.makeText(this, "시작과 종료를 다르게 선택하세요.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                int scope = profiles.indexOfChild(profiles.findViewById(profiles.getCheckedRadioButtonId()));
+                RuleOptions options = new RuleOptions(useAny, scope, schedule.isChecked() ? minutes[0] : -1,
+                        schedule.isChecked() ? minutes[1] : -1);
+                boolean literalMode = !exactMode && !useAny && initialLiteral
                         && original.keepLiteralOnEdit(value);
                 String notificationKey = prefilled && blank
                         && original.packageName.equals(selected[0].packageName) ? original.notificationKey : null;
@@ -1210,43 +1323,89 @@ public final class MainActivity extends Activity {
                     savedRule = new Rule(original.id, selected[0].packageName, selected[0].label,
                             blank ? "" : value, rules.get(index).enabled,
                             literalMode, exactMode, notificationKey, blank,
-                            exceptions.getText().toString(), snoozeCheck.isChecked());
+                            exceptions.getText().toString(), snoozeCheck.isChecked(), options);
                     rules.set(index, savedRule);
                 } else {
                     savedRule = new Rule(RuleStore.nextId(rules, System.currentTimeMillis()), selected[0].packageName,
                             selected[0].label, blank ? "" : value, true, literalMode, exactMode,
-                            notificationKey, blank, exceptions.getText().toString(), snoozeCheck.isChecked());
+                            notificationKey, blank, exceptions.getText().toString(), snoozeCheck.isChecked(), options);
                     rules.add(savedRule);
                 }
-                store.save(rules);
-                dialog.dismiss();
-                expandedApps.add(savedRule.packageName);
-                String result = editing ? "규칙 수정됨" : "규칙 추가됨";
-                render();
-                if (fromNotification) {
-                    boolean pausedNow = store.isPaused();
-                    scanInBackground(() -> FilterService.applyCurrentNotificationRuleOnce(savedRule), count -> {
-                        String message = count < 0 ? "규칙 추가됨 · 1회 적용하려면 알림 접근 연결을 확인해 주세요"
-                                : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 처리 요청";
-                        if (pausedNow) message += " · 일시정지 유지";
-                        Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
-                    });
-                } else if (!savedRule.enabled) {
-                    Toast.makeText(this, result + " · 비활성 상태 유지", Toast.LENGTH_LONG).show();
-                } else {
-                    Rule scanRule = savedRule;
-                    scanInBackground(() -> FilterService.clearExistingForNewRule(scanRule), existing ->
-                            Toast.makeText(getApplicationContext(), existing < 0
-                                    ? result + " · 기존 알림 확인에는 알림 접근이 필요합니다"
-                                    : result + " · 기존 알림 " + existing + "개 처리 요청",
-                                    Toast.LENGTH_LONG).show());
-                }
+                boolean once = applyOnce != null && applyOnce.isChecked();
+                Runnable commit = () -> saveReviewed(dialog, rules, savedRule, editing, fromNotification, once);
+                if (savedRule.enabled) preview(dialog, savedRule, rules, source, once, commit);
+                else commit.run();
             });
         });
         dialog.show();
         ModernDialog.applyChrome(dialog);
         // Show the form before querying packages or reading the on-disk label cache.
         catalog.subscribe(listener);
+    }
+
+    private void preview(AlertDialog editor, Rule rule, List<Rule> rules,
+                         FilterService.ActiveNotification source, boolean once, Runnable commit) {
+        if (reviewDialog != null && reviewDialog.isShowing()) return;
+        TextView report = text("현재 알림을 확인하고 있습니다…", 15, INK, false);
+        report.setPadding(dp(20), dp(8), dp(20), dp(8));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(report);
+        AlertDialog dialog = ModernDialog.builder(this, "적용 미리보기", null)
+                .setView(scroll).setNegativeButton("수정", null)
+                .setPositiveButton("저장", (d, w) -> {
+                    if (addRuleDialog == editor && editor.isShowing()) commit.run();
+                }).create();
+        reviewDialog = dialog;
+        ModernDialog.show(dialog, false);
+        Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setEnabled(false);
+        notificationLoader.execute(() -> {
+            String result;
+            try {
+                result = RulePreview.describe(rule, rules, FilterService.activeNotifications(), source,
+                        store.protections(), FilterService.minuteNow());
+            } catch (RuntimeException unavailable) { result = "현재 알림을 확인하지 못했습니다."; }
+            String summary = (store.isPaused() && !once ? "일시정지 중 · 저장만 합니다."
+                    : "저장하면 현재 알림을 다시 확인해 한 번 적용합니다.")
+                    + "\n" + rule.description() + (rule.snooze24h ? " · 24시간 숨김" : " · 한 번 지우기")
+                    + "\n\n" + result;
+            runOnUiThread(() -> {
+                if (destroying || !dialog.isShowing() || addRuleDialog != editor) return;
+                report.setText(summary);
+                save.setEnabled(true);
+            });
+        });
+    }
+
+    private void saveReviewed(AlertDialog dialog, List<Rule> rules, Rule savedRule, boolean editing,
+                              boolean fromNotification, boolean once) {
+        store.save(rules);
+        dialog.dismiss();
+        if (!RulePreview.contains(savedRule, ruleQuery)) ruleQuery = "";
+        expandedApps.add(savedRule.packageName);
+        String result = editing ? "규칙 수정됨" : "규칙 추가됨";
+        render();
+        if (fromNotification && store.isPaused() && !once) {
+            Toast.makeText(this, "규칙 추가됨 · 일시정지 유지, 현재 알림은 그대로 둡니다.", Toast.LENGTH_LONG).show();
+        } else if (fromNotification) {
+            boolean pausedNow = store.isPaused();
+            scanInBackground(() -> once ? FilterService.applyCurrentNotificationRuleOnce(savedRule)
+                    : FilterService.clearExistingForNewRule(savedRule), count -> {
+                String message = count < 0 ? "규칙 추가됨 · 1회 적용하려면 알림 접근 연결을 확인해 주세요"
+                        : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 처리 요청";
+                if (pausedNow) message += " · 일시정지 유지";
+                Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
+            });
+        } else if (!savedRule.enabled) {
+            Toast.makeText(this, result + " · 비활성 상태 유지", Toast.LENGTH_LONG).show();
+        } else {
+            Rule scanRule = savedRule;
+            scanInBackground(() -> FilterService.clearExistingForNewRule(scanRule), existing ->
+                    Toast.makeText(getApplicationContext(), existing < 0
+                            ? result + " · 기존 알림 확인에는 알림 접근이 필요합니다"
+                            : result + " · 기존 알림 " + existing + "개 처리 요청",
+                            Toast.LENGTH_LONG).show());
+        }
     }
 
     private static String blankRuleLabel(Rule rule) {
@@ -1315,7 +1474,7 @@ public final class MainActivity extends Activity {
                     body.setPadding(0, dp(6), 0, 0);
                     row.addView(body, new LinearLayout.LayoutParams(-1, -2));
                 }
-                name.setText(item.appName);
+                name.setText(item.clearable ? item.appName : getString(R.string.fixed_notification, item.appName));
                 pkgView.setText(item.packageName);
                 body.setText(item.hasText() ? item.text : "문구 없음 · 정확히 같은 알람만 제거");
                 body.setTextColor(item.hasText() ? ModernDialog.BODY : ModernDialog.MUTED);
@@ -1332,6 +1491,7 @@ public final class MainActivity extends Activity {
         if (addRuleButton != null) addRuleButton.setEnabled(false);
         dialog.setCanceledOnTouchOutside(false);
         final Rule[] draft = {null};
+        final FilterService.ActiveNotification[] selectedItem = {null};
         dialog.setOnDismissListener(ignored -> {
             if (activeNotificationsDialog == dialog) {
                 activeNotificationsDialog = null;
@@ -1339,7 +1499,7 @@ public final class MainActivity extends Activity {
                 items.clear();
                 if (activeNotificationsButton != null) activeNotificationsButton.setEnabled(true);
                 if (addRuleButton != null) addRuleButton.setEnabled(true);
-                if (draft[0] != null) showRuleDialog(draft[0], true);
+                if (draft[0] != null) showRuleDialog(draft[0], selectedItem[0]);
             }
         });
         Runnable refresh = () -> {
@@ -1368,7 +1528,7 @@ public final class MainActivity extends Activity {
                     } else {
                         items.addAll(snapshot); adapter.notifyDataSetChanged(); list.setEnabled(true);
                         status.setText(items.isEmpty() ? "읽을 수 있는 알림이 없습니다. 보안폴더 알림이 없다면 보안폴더의 알림 설정을 확인해 주세요."
-                                : "저장하면 규칙을 1회 적용합니다. 일시정지는 유지됩니다. 내용 숨김 알림은 ‘내용 숨김 표시’를 선택하세요.");
+                                : "저장 전 적용 대상을 확인하세요. 일시정지 중에는 직접 선택해야 한 번 적용됩니다.");
                     }
                 });
             });
@@ -1378,6 +1538,7 @@ public final class MainActivity extends Activity {
                     || position < 0 || position >= items.size()) return;
             FilterService.ActiveNotification item = items.get(position);
             list.setEnabled(false);
+            selectedItem[0] = item;
             boolean hasText = item.hasText();
             boolean exactOnly = !hasText || exactCheck.isChecked();
             draft[0] = new Rule(0, item.packageName, item.appName, hasText ? item.text : "",
@@ -1408,7 +1569,7 @@ public final class MainActivity extends Activity {
                 + "• 기본 포함 문구 (; = AND)\n"
                 + "예: 택배;배송 → ‘택배’와 ‘배송’이 모두 포함되면 차단합니다. 단어 순서는 상관없습니다.\n"
                 + "알림에서 가져온 문구도 수정하면 ; 로 나눕니다. 원문 그대로 저장하면 ; 도 문자로 비교합니다.\n"
-                + "OR 조건은 지원하지 않으므로, 하나만 있어도 차단하려면 규칙을 따로 추가해 주세요.\n\n"
+                + "하나 이상 포함(OR)을 켜면 세미콜론으로 나눈 문구 중 하나만 있어도 적용됩니다.\n\n"
                 + "• 정확히 같은 알람만 제거\n"
                 + "알림의 전체 내용(제목·본문)이 입력한 문구와 정확히 일치할 때만 제거합니다. "
                 + "세미콜론(;)도 기호 그대로 비교합니다.\n\n"

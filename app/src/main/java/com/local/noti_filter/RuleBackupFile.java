@@ -20,12 +20,30 @@ final class RuleBackupFile {
     private static final String FORMAT = "NotiFilter.rules.1";
 
     static byte[] create(List<Rule> rules) throws Exception {
+        return create(rules, null);
+    }
+
+    static byte[] create(List<Rule> rules, String protection) throws Exception {
         String json = RuleStore.encode(rules);
-        byte[] bytes = new JSONObject().put("format", FORMAT).put("saved", System.currentTimeMillis())
-                .put("rules", new JSONArray(json)).put("sha256", digest(json))
-                .toString().getBytes(StandardCharsets.UTF_8);
+        JSONObject file = new JSONObject().put("format", protection == null ? FORMAT : "NotiFilter.rules.2")
+                .put("saved", System.currentTimeMillis()).put("rules", new JSONArray(json));
+        if (protection != null) file.put("protect", protection);
+        byte[] bytes = file.put("sha256", digest(payload(json, protection))).toString()
+                .getBytes(StandardCharsets.UTF_8);
         if (bytes.length > LIMIT) throw new IllegalArgumentException();
         return bytes;
+    }
+
+    private static String payload(String json, String protection) {
+        return protection == null ? json : json + "\n" + JSONObject.quote(protection);
+    }
+
+    static String protection(byte[] bytes) throws Exception {
+        JSONObject file = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        if (FORMAT.equals(file.getString("format")) && !file.has("protect")) return null;
+        if ("NotiFilter.rules.2".equals(file.getString("format")) && file.get("protect") instanceof String)
+            return file.getString("protect");
+        throw new IOException();
     }
 
     private static String digest(String json) throws Exception {
@@ -35,9 +53,9 @@ final class RuleBackupFile {
 
     static List<Rule> parse(byte[] bytes) throws Exception {
         JSONObject file = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-        if (!FORMAT.equals(file.getString("format"))) throw new IOException();
+        String protection = protection(bytes);
         String json = file.getJSONArray("rules").toString();
-        if (!digest(json).equals(file.getString("sha256"))) throw new IOException();
+        if (!digest(payload(json, protection)).equals(file.getString("sha256"))) throw new IOException();
         List<Rule> rules = RuleStore.parseStrict(json);
         if (!RuleStore.matchesCanonicalOrLegacyIgnoreSpaces(json, rules)) throw new IOException();
         HashSet<Long> ids = new HashSet<>();

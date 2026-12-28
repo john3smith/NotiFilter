@@ -45,8 +45,11 @@ final class RuleExpression {
     }
     boolean valid() { return terms != null; }
     boolean matchesNormalized(String text) {
+        return matchesNormalized(text, false);
+    }
+    boolean matchesNormalized(String text, boolean any) {
         if (terms == null) return false;
-        for (String term : terms) if (!text.contains(term)) return false;
-        return true;
+        for (String term : terms) if (text.contains(term) == any) return any;
+        return !any;
     }
 }

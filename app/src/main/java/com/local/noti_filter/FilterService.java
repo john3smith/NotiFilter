@@ -22,11 +22,13 @@ public final class FilterService extends NotificationListenerService {
         final String pkg, text;
         final long requestedAt, postTime;
         final Action action;
-        Pending(StatusBarNotification sbn, String matchedText, long now, Action action) {
-            pkg = sbn.getPackageName(); text = matchedText;
+        final Rule rule;
+        Pending(StatusBarNotification sbn, Match match, long now) {
+            pkg = sbn.getPackageName(); text = match.text;
+            rule = match.rule;
             requestedAt = now;
             postTime = sbn.getPostTime();
-            this.action = action;
+            this.action = match.action;
         }
     }
 
@@ -93,9 +95,11 @@ public final class FilterService extends NotificationListenerService {
         filter(sbn, store.load());
     }
 
+    static String requestKey(String key, long time) { return time + ":" + key; }
+
     @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap ranking, int reason) {
         if (sbn == null) return;
-        Pending record = pending.remove(sbn.getKey());
+        Pending record = pending.remove(requestKey(sbn.getKey(), sbn.getPostTime()));
         if (record == null || !record.action.confirmed(reason)
                 || (record.action == Action.DISMISS && record.postTime != sbn.getPostTime())
                 || SystemClock.elapsedRealtime() - record.requestedAt > 30000) return;
@@ -108,13 +112,16 @@ public final class FilterService extends NotificationListenerService {
         } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
             // Keep package and a fallback icon even if the source app was uninstalled.
         }
-        HistoryStore.get(this).record(System.currentTimeMillis(), record.pkg, label, record.text, icon);
+        rules.hit(record.rule.id);
+        HistoryStore.get(this).record(System.currentTimeMillis(), record.pkg, label, record.text, icon,
+                record.rule.description(), record.action == Action.SNOOZE);
     }
 
     private boolean filter(StatusBarNotification sbn, List<Rule> rules) {
         Match matched = match(rules, sbn);
         if (matched == null) return false;
         Action action = matched.action;
+        String token = requestKey(sbn.getKey(), sbn.getPostTime());
         try {
             // Posted events and picker scans can refer to an older version of this key.
             StatusBarNotification[] active = getActiveNotifications(new String[]{sbn.getKey()});
@@ -123,13 +130,13 @@ public final class FilterService extends NotificationListenerService {
             if (!sbn.getKey().equals(current.getKey()) || sbn.getPostTime() != current.getPostTime()
                     || !matched.sameAs(match(rules, current))) return false;
             long now = SystemClock.elapsedRealtime();
-            if (!pending.offer(sbn.getKey(), () -> new Pending(sbn, matched.text, now, action), now,
+            if (!pending.offer(token, () -> new Pending(sbn, matched, now), now,
                     previous -> previous.postTime == sbn.getPostTime())) return false;
             if (action == Action.DISMISS) cancelNotification(sbn.getKey());
             else snoozeNotification(sbn.getKey(), HIDE_DURATION_MS);
             return true;
         } catch (SecurityException | IllegalStateException unavailable) {
-            pending.remove(sbn.getKey()); return false;
+            pending.remove(token); return false;
         }
     }
 
@@ -152,8 +159,16 @@ public final class FilterService extends NotificationListenerService {
     public static final class ActiveNotification {
         public final String packageName, appName, text;
         public final long postedAt;
-        final String key;
-        ActiveNotification(String packageName, String appName, String text, long postedAt, String key) {
+        final String key, original, visible;
+        final boolean clearable, other, publicRow;
+        ActiveNotification(String packageName, String appName, String original, String visible,
+                           long postedAt, String key, boolean clearable, boolean other, boolean publicRow) {
+            this.original = original;
+            this.visible = visible;
+            this.clearable = clearable;
+            this.other = other;
+            this.publicRow = publicRow;
+            String text = publicRow || RuleExpression.isBlank(original) ? visible : original;
             this.packageName = packageName;
             this.appName = appName;
             this.text = text;
@@ -186,13 +201,14 @@ public final class FilterService extends NotificationListenerService {
                 catch (PackageManager.NameNotFoundException | RuntimeException unavailable) { /* Use package. */ }
                 String original = notificationText(sbn.getNotification()).trim();
                 String visible = publicText(sbn.getNotification()).trim();
-                if (!sbn.getUser().equals(android.os.Process.myUserHandle())) label += " · 다른 프로필";
+                boolean other = !sbn.getUser().equals(android.os.Process.myUserHandle());
+                if (other) label += " · 다른 프로필";
                 boolean hasOriginal = !RuleExpression.isBlank(original);
-                result.add(new ActiveNotification(pkg, label, hasOriginal ? original : visible,
-                        sbn.getPostTime(), sbn.getKey()));
+                result.add(new ActiveNotification(pkg, label, original, visible,
+                        sbn.getPostTime(), sbn.getKey(), sbn.isClearable(), other, false));
                 if (hasOriginal && !RuleExpression.isBlank(visible) && !visible.equals(original)) {
-                    result.add(new ActiveNotification(pkg, label + " · 내용 숨김 표시", visible,
-                            sbn.getPostTime(), sbn.getKey()));
+                    result.add(new ActiveNotification(pkg, label + " · 내용 숨김 표시", original, visible,
+                            sbn.getPostTime(), sbn.getKey(), sbn.isClearable(), other, true));
                 }
             }
             result.sort((a, b) -> Long.compare(b.postedAt, a.postedAt));
@@ -218,6 +234,7 @@ public final class FilterService extends NotificationListenerService {
         int requested = 0;
         for (StatusBarNotification sbn : active) {
             if (sbn == null || service.getPackageName().equals(sbn.getPackageName())) continue;
+            if (respectPause && service.rules.isPaused()) break;
             if (service.filter(sbn, rules)) requested++;
         }
         return requested;
@@ -226,7 +243,10 @@ public final class FilterService extends NotificationListenerService {
     static final class Match {
         final String text;
         final Action action;
-        Match(String text, Action action) {
+        final Rule rule;
+        Match(String text, Action action) { this(text, action, null); }
+        Match(String text, Action action, Rule rule) {
+            this.rule = rule;
             this.text = text;
             this.action = action;
         }
@@ -235,10 +255,36 @@ public final class FilterService extends NotificationListenerService {
         }
     }
 
-    private static Match match(List<Rule> rules, StatusBarNotification sbn) {
+    static int minuteNow() {
+        java.time.LocalTime time = java.time.LocalTime.now();
+        return time.getHour() * 60 + time.getMinute();
+    }
+
+    static boolean protectedText(String protection, String original, String visible) {
+        if (protection == null || protection.isEmpty()) return false;
+        String a = Rule.stripSpaces(original.toLowerCase(java.util.Locale.ROOT));
+        String b = Rule.stripSpaces(visible.toLowerCase(java.util.Locale.ROOT));
+        for (String term : protection.toLowerCase(java.util.Locale.ROOT).split("[;\\n]")) {
+            term = Rule.stripSpaces(term);
+            if (!term.isEmpty() && (a.contains(term) || b.contains(term))) return true;
+        }
+        return false;
+    }
+
+    static Match evaluate(List<Rule> rules, String pkg, String original, String visible, String key,
+                          boolean clearable, boolean other, int minute, String protection) {
+        if (protectedText(protection, original, visible)) return null;
+        List<Rule> eligible = new java.util.ArrayList<>();
+        for (Rule rule : rules) if (rule.enabled && rule.options.applies(other, minute)
+                && (rule.packageName.isEmpty() || rule.packageName.equals(pkg))) eligible.add(rule);
+        return match(eligible, pkg, original, visible, key, clearable);
+    }
+
+    private Match match(List<Rule> rules, StatusBarNotification sbn) {
         if (isSummary(sbn)) return null;
-        return match(rules, sbn.getPackageName(), notificationText(sbn.getNotification()),
-                publicText(sbn.getNotification()), sbn.getKey(), sbn.isClearable());
+        return evaluate(rules, sbn.getPackageName(), notificationText(sbn.getNotification()),
+                publicText(sbn.getNotification()), sbn.getKey(), sbn.isClearable(),
+                !sbn.getUser().equals(android.os.Process.myUserHandle()), minuteNow(), this.rules.protections());
     }
 
     static String matchingText(List<Rule> rules, String sourcePackage, String original, String visible) {
@@ -278,7 +324,7 @@ public final class FilterService extends NotificationListenerService {
         }
         if (chosen == null) return null;
         Action action = actionFor(chosen.snooze24h, false, clearable);
-        return action == Action.SKIP ? null : new Match(text, action);
+        return action == Action.SKIP ? null : new Match(text, action, chosen);
     }
 
     private static String publicText(Notification notification) {
@@ -292,6 +338,14 @@ public final class FilterService extends NotificationListenerService {
         Bundle extras = notification.extras;
         if (extras == null) return "";
         try {
+            CharSequence[] messages = messagingTexts(extras);
+            if (messages != null && messages.length > 0) {
+                return conversationText(extras.getCharSequence(Notification.EXTRA_TITLE), messages);
+            }
+            // Some chat apps supply only the current compact message and an expanded transcript.
+            CharSequence body = extras.getCharSequence(Notification.EXTRA_TEXT);
+            if (Notification.CATEGORY_MESSAGE.equals(notification.category) && !isBlank(body))
+                return conversationText(extras.getCharSequence(Notification.EXTRA_TITLE), new CharSequence[]{body});
             return extractText(
                     extras.getCharSequence(Notification.EXTRA_TITLE),
                     extras.getCharSequence(Notification.EXTRA_TITLE_BIG),
@@ -299,9 +353,13 @@ public final class FilterService extends NotificationListenerService {
                     extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
                     extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES),
                     extras.getCharSequence(Notification.EXTRA_SUB_TEXT),
-                    extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT),
-                    messageFallback(messagingTexts(extras)));
+                    extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
         } catch (RuntimeException malformed) { return ""; }
+    }
+
+    // MessagingStyle can duplicate old messages in expanded text, summaries and lines.
+    static String conversationText(CharSequence title, CharSequence[] messages) {
+        return extractText(title, null, null, null, null, null, null, messageFallback(messages));
     }
 
     // A prior message in the chat must not trigger removal of the newest one.
@@ -314,16 +372,10 @@ public final class FilterService extends NotificationListenerService {
     private static CharSequence[] messagingTexts(Bundle extras) {
         android.os.Parcelable[] messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
         if (messages == null || messages.length == 0) return null;
-        java.util.ArrayList<CharSequence> result = new java.util.ArrayList<>();
-        for (android.os.Parcelable item : messages) {
-            if (!(item instanceof Bundle)) continue;
-            Bundle message = (Bundle) item;
-            CharSequence text = message.getCharSequence("text");
-            if (text == null) continue;
-            CharSequence sender = message.getCharSequence("sender");
-            result.add(sender == null || sender.length() == 0 ? text : sender + ": " + text);
-        }
-        return result.isEmpty() ? null : result.toArray(new CharSequence[0]);
+        android.os.Parcelable last = messages[messages.length - 1];
+        if (!(last instanceof Bundle)) return new CharSequence[]{""};
+        CharSequence body = ((Bundle) last).getCharSequence("text");
+        return new CharSequence[]{body == null ? "" : body};
     }
 
     static String extractText(CharSequence title, CharSequence titleBig, CharSequence body,

@@ -20,6 +20,18 @@ final class BackupChecks {
                 new Rule(6, "", "", "", true, false, true, null, true),
                 new Rule(7, "", "", "배송", true, false, false, null, false, "긴급;VIP", true),
                 new Rule(8, "pkg", "앱", "배송 완료", true, false, false, null, false, "직접 수령"));
+        Rule scoped = new Rule(9, "pkg", "앱", "배송;도착", true, false, false, null, false, "예외",
+                true, new RuleOptions(true, 2, 1320, 420));
+        byte[] modern = RuleBackupFile.create(Collections.singletonList(scoped), "긴급;인증");
+        Rule restoredScope = RuleBackupFile.parse(modern).get(0);
+        check(restoredScope.options.any && restoredScope.options.profile == 2
+                && restoredScope.options.start == 1320 && restoredScope.options.end == 420
+                && RuleBackupFile.protection(modern).equals("긴급;인증"), "restore options");
+        boolean rejected = false;
+        try { RuleBackupFile.parse(new String(modern, StandardCharsets.UTF_8)
+                .replace("긴급", "변조").getBytes(StandardCharsets.UTF_8)); }
+        catch (Exception expected) { rejected = true; }
+        check(rejected, "protection checksum");
         byte[] bytes = RuleBackupFile.create(rules);
         List<Rule> parsed = RuleBackupFile.parse(bytes);
         check(parsed.get(4).snooze24h && !parsed.get(5).snooze24h, "per-rule snooze");
@@ -53,6 +65,14 @@ final class BackupChecks {
         }
         SharedPreferences prefs = app.getSharedPreferences("backup_timing_test", Context.MODE_PRIVATE);
         try {
+            check(prefs.edit().clear().commit(), "test state reset");
+            RuleBackupJob.retainPrevious(prefs, new byte[0], modern);
+            check(!prefs.contains(RuleStore.BACKUP), "empty backup");
+            RuleBackupJob.retainPrevious(prefs, modern, bytes);
+            RuleBackupJob.retainPrevious(prefs, bytes, bytes);
+            check(RuleStore.parseStrict(prefs.getString(RuleStore.BACKUP, "[]")).get(0).options.any
+                    && "긴급;인증".equals(prefs.getString(RuleStore.BACKUP + ".protect", null)),
+                    "previous distinct backup retained");
             SharedPreferences.Editor edit = prefs.edit();
             RuleBackupJob.mark(edit, 1000);
             edit.apply();
@@ -61,7 +81,7 @@ final class BackupChecks {
             RuleBackupJob.mark(edit, 300999);
             edit.apply();
             check(prefs.getLong(RuleBackupJob.DUE, 0) == 600999, "last change wins");
-        } finally { prefs.edit().clear().apply(); }
+        } finally { prefs.edit().clear().commit(); }
         return "PASS backup round trip, empty, truncated, tampered, duplicate ID, first and revised deadlines";
     }
 }

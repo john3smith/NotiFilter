@@ -31,10 +31,10 @@ final class RuleSortChecks {
             prefs.edit().remove("sort_order").commit();store.save(fixtures);
             String raw=prefs.getString("rules","[]");
             RuleUiInstrumentation.ui(test,redraw);
-            assertOrder(screen[0],400,300,200,100);assertSelected(screen[0],R.id.sort_newest);
+            assertOrder(screen[0],400,300,100,200);assertSelected(screen[0],R.id.sort_newest);
             report(test,"default newest uses creation IDs and preserves disabled rules");
 
-            click(test,screen[0],R.id.sort_oldest);assertOrder(screen[0],100,200,300,400);
+            click(test,screen[0],R.id.sort_oldest);assertOrder(screen[0],100,300,200,400);
             if(!raw.equals(prefs.getString("rules","[]")))throw new AssertionError("Sort rewrote rules");
             report(test,"oldest changes display only and leaves exact stored rule JSON intact");
 
@@ -50,15 +50,16 @@ final class RuleSortChecks {
             screen[0]=recreated;test.waitForIdleSync();
             if(new RuleStore(c).sortOrder()!=RuleOrder.Mode.NAME)throw new AssertionError("Sort not persisted");
             assertOrder(screen[0],300,100,200,400);assertSelected(screen[0],R.id.sort_name);
+            if (!raw.equals(prefs.getString("rules","[]"))) throw new AssertionError("Recreation changed stored rules");
             report(test,"selected order survives Activity recreation and a new store instance");
 
             List<Rule> added=store.load();added.add(new Rule(500,"fixture.a","가나다","마 문구",false));store.save(added);
             RuleUiInstrumentation.ui(test,redraw);assertOrder(screen[0],300,100,500,200,400);
-            click(test,screen[0],R.id.sort_newest);assertOrder(screen[0],500,400,300,200,100);
+            click(test,screen[0],R.id.sort_newest);assertOrder(screen[0],500,300,100,400,200);
             click(test,screen[0],R.id.sort_name);
             report(test,"new rules obey selected order and newest includes the new rule first");
 
-            RuleUiInstrumentation.ui(test,()->card(screen[0],300).performClick());
+            RuleUiInstrumentation.ui(test,()->card(screen[0],300).findViewById(R.id.rule_content).performClick());
             // AlertDialog delivers OnShow through the UI loop. Wait for its
             // custom Save handler before interacting with the visible form.
             test.waitForIdleSync();
@@ -96,17 +97,25 @@ final class RuleSortChecks {
         try{return (LinearLayout)RuleUiInstrumentation.field(screen,"root");}
         catch(Exception e){throw new RuntimeException(e);}
     }
-    private static LinearLayout card(MainActivity screen,long id) {
-        LinearLayout root=root(screen);
-        for(int i=0;i<root.getChildCount();i++) {
-            View child=root.getChildAt(i);Object tag=child.getTag(R.id.rule_card_id);
-            if(tag instanceof Long && (Long)tag==id)return (LinearLayout)child;
+    // Each app occupies one contiguous group, ordered by its first sorted member.
+    private static void collect(View v, List<LinearLayout> cards) {
+        if (v.getTag(R.id.rule_card_id) instanceof Long) { cards.add((LinearLayout)v); return; }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup)v;
+            for (int i=0; i<group.getChildCount(); i++) collect(group.getChildAt(i), cards);
         }
+    }
+    private static LinearLayout card(MainActivity screen,long id) {
+        List<LinearLayout> cards = new ArrayList<>();
+        collect(root(screen), cards);
+        for (LinearLayout row : cards) if ((Long)row.getTag(R.id.rule_card_id) == id) return row;
         throw new AssertionError("Missing rule card "+id);
     }
     private static void assertOrder(MainActivity screen,long...expected) {
-        List<Long> actual=new ArrayList<>();LinearLayout root=root(screen);
-        for(int i=0;i<root.getChildCount();i++){Object tag=root.getChildAt(i).getTag(R.id.rule_card_id);if(tag instanceof Long)actual.add((Long)tag);}
+        List<Long> actual = new ArrayList<>();
+        List<LinearLayout> cards = new ArrayList<>();
+        collect(root(screen), cards);
+        for (LinearLayout row : cards) actual.add((Long)row.getTag(R.id.rule_card_id));
         List<Long> wanted=new ArrayList<>();for(long id:expected)wanted.add(id);
         if(!actual.equals(wanted))throw new AssertionError("Order "+actual+" expected "+wanted);
     }

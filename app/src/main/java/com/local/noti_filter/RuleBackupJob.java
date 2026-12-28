@@ -99,9 +99,13 @@ public final class RuleBackupJob extends JobService {
                 RuleStore store = new RuleStore(this);
                 List<Rule> snapshot = store.load();
                 if (store.hasUnreadableRules()) throw new IllegalStateException();
-                byte[] data = RuleBackupFile.create(snapshot);
+                byte[] data = RuleBackupFile.create(snapshot, store.protections());
                 try { RuleBackupFile.parse(data); }
                 catch (Exception invalid) { throw new IllegalStateException(invalid); }
+                if (running != params || !current(p, target, due)) return;
+                // Save the last valid version locally before truncating the remote document.
+                byte[] old = RuleBackupFile.read(this, Uri.parse(target));
+                retainPrevious(p, old, data);
                 if (running != params || !current(p, target, due)) return;
                 RuleBackupFile.write(this, Uri.parse(target), data);
             } catch (SecurityException denied) {
@@ -118,6 +122,18 @@ public final class RuleBackupJob extends JobService {
             }
         });
         return true;
+    }
+
+    static void retainPrevious(SharedPreferences prefs, byte[] old, byte[] data) throws Exception {
+        if (old.length == 0) return;
+        String previous = RuleStore.encode(RuleBackupFile.parse(old));
+        String protection = RuleBackupFile.protection(old);
+        if (previous.equals(RuleStore.encode(RuleBackupFile.parse(data)))
+                && java.util.Objects.equals(protection, RuleBackupFile.protection(data))) return;
+        if (!prefs.edit().putString(RuleStore.BACKUP, previous)
+                .putString(RuleStore.BACKUP + ".protect", protection)
+                .putLong("backup.previous.time", System.currentTimeMillis()).commit())
+            throw new IOException();
     }
 
     private void postToMain(Runnable action) {
