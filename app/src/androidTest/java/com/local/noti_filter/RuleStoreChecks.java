@@ -12,6 +12,9 @@ final class RuleStoreChecks {
     private static final String BACKUP = "rules_unreadable_backup";
     static String run(Context context) throws Exception {
         SharedPreferences prefs = context.getSharedPreferences("filter_rules", Context.MODE_PRIVATE);
+        boolean hadSnooze = prefs.contains("snooze_24h");
+        boolean oldSnooze = prefs.getBoolean("snooze_24h", false);
+        int oldFormat = prefs.getInt("rules_format", -1);
         boolean hadRules = prefs.contains("rules");
         String before = prefs.getString("rules", "[]");
         boolean hadBackup = prefs.contains(BACKUP);
@@ -20,6 +23,21 @@ final class RuleStoreChecks {
         int rejected = 0;
         List<String> failures = new ArrayList<>();
         try {
+            for (boolean on : new boolean[]{false, true}) {
+                String old = new JSONArray().put(valid().put("phrase", "a;b"))
+                        .put(valid().put("id", 78).put("enabled", false)).toString();
+                prefs.edit().putInt("rules_format", 2).putString("rules", old)
+                        .putBoolean("snooze_24h", on).commit();
+                List<Rule> migrated = service.load();
+                if (migrated.size() != 2 || migrated.get(0).snooze24h != on || migrated.get(1).snooze24h != on
+                        || migrated.get(1).enabled || prefs.contains("snooze_24h"))
+                    throw new AssertionError("Legacy snooze migration");
+                migrated.add(new Rule(79, "", "", "new", true));
+                ui.save(migrated);
+                if (service.load().get(2).snooze24h || service.load().get(0).snooze24h != on
+                        || !service.load().get(0).phrase.equals("a;b"))
+                    throw new AssertionError("Snooze leaked or changed grammar");
+            }
             // Nulls, absent members and JSON coercions must not widen package/enable/text scope.
             String[] fields = {"package", "phrase", "enabled"};
             Object[][] invalid = {{null, JSONObject.NULL, 123, false},
@@ -42,7 +60,7 @@ final class RuleStoreChecks {
             if (!ui.load().isEmpty()) failures.add("partially accepted array"); else rejected++;
 
             // Malformed optional boolean flags must also fail closed.
-            for (String opt : new String[]{"literal", "exact", "ignoreSpaces"}) {
+            for (String opt : new String[]{"literal", "exact", "ignoreSpaces", "snooze24h"}) {
                 for (Object value : new Object[]{JSONObject.NULL, "true", 1}) {
                     JSONObject item = valid().put(opt, value);
                     String raw = new JSONArray().put(item).toString();
@@ -107,9 +125,11 @@ final class RuleStoreChecks {
             if (RuleMatcher.matches(service.load(), "com.example.scope", "coupon"))
                 throw new AssertionError("Service cache ignored updated UI preferences");
             if (!failures.isEmpty()) throw new AssertionError("Unsafe persisted rules accepted: " + failures);
-            return "PASS rule-store: 13 malformed records rejected without rewriting preferences; valid save/load, scoped/global/disabled and semicolon AND matching, cross-instance cache refresh and defensive copies; unreadable original preserved on save\n";
+            return "PASS rule-store: per-rule migration, " + rejected + " malformed records rejected without rewriting preferences; valid save/load, scoped/global/disabled and semicolon AND matching, cross-instance cache refresh and defensive copies; unreadable original preserved on save\n";
         } finally {
             SharedPreferences.Editor restore = prefs.edit();
+            if (hadSnooze) restore.putBoolean("snooze_24h", oldSnooze); else restore.remove("snooze_24h");
+            if (oldFormat < 0) restore.remove("rules_format"); else restore.putInt("rules_format", oldFormat);
             if (hadBackup) restore.putString(BACKUP, backupBefore); else restore.remove(BACKUP);
             if (hadRules) restore.putString("rules", before); else restore.remove("rules");
             if (!restore.commit() || prefs.contains("rules") != hadRules

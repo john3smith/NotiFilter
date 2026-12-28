@@ -454,9 +454,7 @@ public final class MainActivity extends Activity {
             }
         }
 
-        TextView foot = text(store.snoozeEnabled()
-                ? "24시간 숨김 켜짐 · 규칙에 맞는 알림을 24시간 숨깁니다. 같은 대화의 새 메시지도 숨겨질 수 있습니다."
-                : "규칙에 맞는 개별 알림만 한 번 지웁니다. 새 알림은 다시 검사합니다. 설정에서 24시간 숨김을 켤 수 있습니다.",
+        TextView foot = text("기본은 한 번 지우기입니다. 규칙을 추가하거나 수정할 때 24시간 숨김을 켤 수 있습니다.",
                 12, MUTED, false);
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
         fp.topMargin = dp(8);
@@ -832,7 +830,8 @@ public final class MainActivity extends Activity {
         String ruleSummary = rule.matchBlank ? blankRuleLabel(rule)
                 : rule.exact ? "정확히 일치: " + rule.phrase : "포함 문구: " + rule.phrase;
         String exceptionInfo = rule.exceptions.isEmpty() ? "" : "\n예외: " + rule.exceptions;
-        names.setContentDescription("규칙 수정: " + rule.appName + " " + ruleSummary + exceptionInfo);
+        String actionInfo = rule.snooze24h ? " · " + getString(R.string.snooze_title) : "";
+        names.setContentDescription("규칙 수정: " + rule.appName + " " + ruleSummary + actionInfo + exceptionInfo);
         names.setOnClickListener(v -> editRule.run());
         if (rule.exact) {
             TextView badge = ModernDialog.badge(this, "정확히 일치",
@@ -846,6 +845,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
         pp.topMargin = dp(2);
         names.addView(phrase, pp);
+        if (rule.snooze24h) names.addView(text(getString(R.string.snooze_title), 14, BLUE, true));
         if (!exceptionInfo.isEmpty()) names.addView(text(exceptionInfo.trim(), 14, MUTED, false));
         LinearLayout.LayoutParams namesParams = new LinearLayout.LayoutParams(0, -2, 1);
         namesParams.setMarginEnd(dp(8));
@@ -853,7 +853,7 @@ public final class MainActivity extends Activity {
         Switch enabled = toggleSwitch();
         enabled.setId(R.id.rule_enabled);
         enabled.setChecked(rule.enabled);
-        enabled.setContentDescription(rule.appName + " " + ruleSummary + exceptionInfo + " 규칙 활성화");
+        enabled.setContentDescription(rule.appName + " " + ruleSummary + actionInfo + exceptionInfo + " 규칙 활성화");
         row.addView(enabled);
         box.addView(row);
         enabled.setOnCheckedChangeListener((v, value) -> {
@@ -1067,7 +1067,7 @@ public final class MainActivity extends Activity {
         content.addView(text("세미콜론(;)이나 줄바꿈으로 구분하세요. 하나라도 포함되면 이 규칙으로는 알림을 숨기지 않습니다.",
                 12, ModernDialog.MUTED, false), new LinearLayout.LayoutParams(blankHelpParams));
 
-        TextView optionsLabel = ModernDialog.sectionLabel(this, "매칭 옵션");
+        TextView optionsLabel = ModernDialog.sectionLabel(this, "규칙 옵션");
         LinearLayout.LayoutParams opLabelParams = new LinearLayout.LayoutParams(-1, -2);
         opLabelParams.topMargin = dp(16);
         content.addView(optionsLabel, opLabelParams);
@@ -1081,6 +1081,15 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams exactParams = new LinearLayout.LayoutParams(-1, -2);
         exactParams.topMargin = dp(8);
         content.addView(exactCard, exactParams);
+
+        CheckBox snoozeCheck = new CheckBox(this);
+        snoozeCheck.setId(R.id.rule_snooze);
+        snoozeCheck.setChecked(editing && original.snooze24h);
+        LinearLayout snoozeCard = ModernDialog.optionCard(this, snoozeCheck,
+                getString(R.string.snooze_title), getString(R.string.snooze_help));
+        snoozeCheck.setOnCheckedChangeListener((button, checked) ->
+                ModernDialog.updateOptionCard(this, snoozeCard, snoozeCheck));
+        content.addView(snoozeCard, new LinearLayout.LayoutParams(exactParams));
 
         Runnable syncForm = () -> {
             boolean exactMode = exactCheck.isChecked();
@@ -1201,12 +1210,12 @@ public final class MainActivity extends Activity {
                     savedRule = new Rule(original.id, selected[0].packageName, selected[0].label,
                             blank ? "" : value, rules.get(index).enabled,
                             literalMode, exactMode, notificationKey, blank,
-                            exceptions.getText().toString());
+                            exceptions.getText().toString(), snoozeCheck.isChecked());
                     rules.set(index, savedRule);
                 } else {
                     savedRule = new Rule(RuleStore.nextId(rules, System.currentTimeMillis()), selected[0].packageName,
                             selected[0].label, blank ? "" : value, true, literalMode, exactMode,
-                            notificationKey, blank, exceptions.getText().toString());
+                            notificationKey, blank, exceptions.getText().toString(), snoozeCheck.isChecked());
                     rules.add(savedRule);
                 }
                 store.save(rules);

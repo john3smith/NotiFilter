@@ -46,9 +46,8 @@ public final class FilterService extends NotificationListenerService {
         return clearable ? Action.DISMISS : Action.SKIP;
     }
 
-    private Action actionFor(StatusBarNotification sbn) {
-        return actionFor(rules.snoozeEnabled(),
-                (sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0, sbn.isClearable());
+    private static boolean isSummary(StatusBarNotification sbn) {
+        return (sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0;
     }
 
     @Override public void onListenerConnected() {
@@ -113,19 +112,18 @@ public final class FilterService extends NotificationListenerService {
     }
 
     private boolean filter(StatusBarNotification sbn, List<Rule> rules) {
-        Action action = actionFor(sbn);
-        if (action == Action.SKIP) return false;
-        String matched = matchingText(rules, sbn);
+        Match matched = match(rules, sbn);
         if (matched == null) return false;
+        Action action = matched.action;
         try {
             // Posted events and picker scans can refer to an older version of this key.
             StatusBarNotification[] active = getActiveNotifications(new String[]{sbn.getKey()});
             if (active == null || active.length != 1 || active[0] == null) return false;
             StatusBarNotification current = active[0];
             if (!sbn.getKey().equals(current.getKey()) || sbn.getPostTime() != current.getPostTime()
-                    || actionFor(current) != action || !matched.equals(matchingText(rules, current))) return false;
+                    || !matched.sameAs(match(rules, current))) return false;
             long now = SystemClock.elapsedRealtime();
-            if (!pending.offer(sbn.getKey(), () -> new Pending(sbn, matched, now, action), now,
+            if (!pending.offer(sbn.getKey(), () -> new Pending(sbn, matched.text, now, action), now,
                     previous -> previous.postTime == sbn.getPostTime())) return false;
             if (action == Action.DISMISS) cancelNotification(sbn.getKey());
             else snoozeNotification(sbn.getKey(), HIDE_DURATION_MS);
@@ -179,7 +177,8 @@ public final class FilterService extends NotificationListenerService {
             PackageManager pm = service.getPackageManager();
             for (StatusBarNotification sbn : active) {
                 if (sbn == null || service.getPackageName().equals(sbn.getPackageName())) continue;
-                if (service.actionFor(sbn) == Action.SKIP) continue;
+                // A non-clearable notification may still be eligible for the new rule's snooze.
+                if (isSummary(sbn)) continue;
                 String pkg = sbn.getPackageName();
                 if (pkg == null || pkg.isEmpty()) continue;
                 String label = pkg;
@@ -224,10 +223,22 @@ public final class FilterService extends NotificationListenerService {
         return requested;
     }
 
-    private static String matchingText(List<Rule> rules, StatusBarNotification sbn) {
-        return matchingText(rules, sbn.getPackageName(),
-                notificationText(sbn.getNotification()),
-                publicText(sbn.getNotification()), sbn.getKey());
+    static final class Match {
+        final String text;
+        final Action action;
+        Match(String text, Action action) {
+            this.text = text;
+            this.action = action;
+        }
+        boolean sameAs(Match other) {
+            return other != null && action == other.action && text.equals(other.text);
+        }
+    }
+
+    private static Match match(List<Rule> rules, StatusBarNotification sbn) {
+        if (isSummary(sbn)) return null;
+        return match(rules, sbn.getPackageName(), notificationText(sbn.getNotification()),
+                publicText(sbn.getNotification()), sbn.getKey(), sbn.isClearable());
     }
 
     static String matchingText(List<Rule> rules, String sourcePackage, String original, String visible) {
@@ -236,20 +247,38 @@ public final class FilterService extends NotificationListenerService {
 
     static String matchingText(List<Rule> rules, String sourcePackage, String original, String visible,
                                String notificationKey) {
-        boolean originalBlank = original == null || RuleExpression.isBlank(original);
-        boolean visibleBlank = visible == null || RuleExpression.isBlank(visible);
-        if (!originalBlank) {
-            if (RuleMatcher.matches(rules, sourcePackage, original, true, visible)) return original;
-            // Each representation must match independently. When original text is present,
-            // do not let exact rules match a shorter redacted publicVersion.
-            return !visibleBlank && RuleMatcher.matches(rules, sourcePackage, visible, false, original)
-                    ? visible : null;
+        Match result = match(rules, sourcePackage, original, visible, notificationKey, true);
+        return result == null ? null : result.text;
+    }
+
+    static Match match(List<Rule> rules, String sourcePackage, String original, String visible,
+                       String notificationKey, boolean clearable) {
+        boolean hasOriginal = original != null && !RuleExpression.isBlank(original);
+        boolean hasVisible = visible != null && !RuleExpression.isBlank(visible);
+        Rule chosen = null;
+        String text = "";
+        if (hasOriginal) {
+            chosen = RuleMatcher.find(rules, sourcePackage, original, true, visible);
+            text = original;
         }
-        if (!visibleBlank) return RuleMatcher.matches(rules, sourcePackage, visible) ? visible : null;
-        for (Rule rule : rules) {
-            if (rule.matchesBlankNotification(sourcePackage, notificationKey)) return "";
+        // Never match an exact rule against a shorter public version when original text exists.
+        if (hasVisible && (chosen == null || !chosen.snooze24h)) {
+            Rule replacement = RuleMatcher.find(rules, sourcePackage, visible, !hasOriginal, original);
+            if (replacement != null && (chosen == null || replacement.snooze24h)) {
+                chosen = replacement;
+                text = visible;
+            }
         }
-        return null;
+        if (!hasOriginal && !hasVisible) {
+            for (Rule rule : rules) {
+                if (!rule.matchesBlankNotification(sourcePackage, notificationKey)) continue;
+                chosen = rule;
+                if (rule.snooze24h) break;
+            }
+        }
+        if (chosen == null) return null;
+        Action action = actionFor(chosen.snooze24h, false, clearable);
+        return action == Action.SKIP ? null : new Match(text, action);
     }
 
     private static String publicText(Notification notification) {

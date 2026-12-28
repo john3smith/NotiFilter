@@ -23,7 +23,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -102,7 +101,6 @@ public final class SettingsActivity extends Activity {
         LinearLayout.LayoutParams permissionParams = new LinearLayout.LayoutParams(-1, -2); permissionParams.topMargin = dp(14);
         access.addView(permission, permissionParams); permission.setOnClickListener(view -> showAccessDisclosure());
 
-        snoozeCard();
         backupCard();
 
         LinearLayout look = card(); look.addView(text("배경 투명도", 17, INK, true));
@@ -137,25 +135,6 @@ public final class SettingsActivity extends Activity {
     @Override protected void onStop() {
         prefs(this).unregisterOnSharedPreferenceChangeListener(changes);
         super.onStop();
-    }
-
-    private void snoozeCard() {
-        RuleStore store = new RuleStore(this);
-        LinearLayout box = card();
-        Switch toggle = new Switch(this);
-        toggle.setId(R.id.settings_snooze);
-        toggle.setText(R.string.snooze_title);
-        toggle.setTextColor(INK);
-        toggle.setTextSize(17);
-        toggle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        toggle.setSingleLine(false);
-        toggle.setMinHeight(dp(56));
-        toggle.setSwitchMinWidth(dp(56));
-        toggle.setSwitchPadding(dp(12));
-        toggle.setChecked(store.snoozeEnabled());
-        toggle.setOnCheckedChangeListener((view, checked) -> store.setSnoozeEnabled(checked));
-        box.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
-        box.addView(text(getString(R.string.snooze_help), 13, MUTED, false));
     }
 
     private void backupCard() {
@@ -354,7 +333,7 @@ public final class SettingsActivity extends Activity {
         // three-button footer can exceed a short window when large text stacks it.
         LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24), dp(8), dp(24), dp(20));
-        TextView body = text("규칙 검사를 위해 알림의 앱·제목·본문을 읽고, 일치하는 알림을 한 번 지웁니다. 설정에서 24시간 숨김을 켤 수 있습니다. 처리가 확인된 알림 내용은 기기 내부 이력에 최대 100개 저장하며 이력 화면에서 지울 수 있습니다. 개발자 서버로 전송하지 않습니다. 권한을 거부하면 자동 필터만 사용할 수 없으며 Android 설정에서 언제든 해제할 수 있습니다.", 15, ModernDialog.BODY, false);
+        TextView body = text("규칙 검사를 위해 알림의 앱·제목·본문을 읽고, 일치하는 알림을 한 번 지웁니다. 규칙별로 24시간 숨김을 켤 수 있습니다. 처리가 확인된 알림 내용은 기기 내부 이력에 최대 100개 저장하며 이력 화면에서 지울 수 있습니다. 개발자 서버로 전송하지 않습니다. 권한을 거부하면 자동 필터만 사용할 수 없으며 Android 설정에서 언제든 해제할 수 있습니다.", 15, ModernDialog.BODY, false);
         body.setLineSpacing(dp(4), 1f);
         content.addView(body, new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(this); scroll.addView(content);
