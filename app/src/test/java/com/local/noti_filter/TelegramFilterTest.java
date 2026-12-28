@@ -10,16 +10,18 @@ import static org.junit.Assert.*;
 public class TelegramFilterTest {
     private static final String TELEGRAM = "org.telegram.messenger";
 
-    @Test public void telegramNeverSnoozesOrClearsOtherChats() {
-        for (String pkg : new String[]{TELEGRAM, TELEGRAM + ".web", TELEGRAM + ".beta",
-                "org.thunderdog.challegram"}) {
-            assertEquals(Action.DISMISS, FilterService.actionFor(pkg, false, true));
-            assertEquals(Action.SKIP, FilterService.actionFor(pkg, true, true));
-            assertEquals(Action.SKIP, FilterService.actionFor(pkg, false, false));
-            assertEquals(Action.SKIP, FilterService.actionFor(pkg, true, false));
+    @Test public void allAppsUseTheSelectedAction() {
+        assertEquals(Action.DISMISS, FilterService.actionFor(false, false, true));
+        assertEquals(Action.SKIP, FilterService.actionFor(false, false, false));
+        assertEquals(Action.SNOOZE, FilterService.actionFor(true, false, true));
+        assertEquals(Action.SNOOZE, FilterService.actionFor(true, false, false));
+    }
+
+    @Test public void groupSummariesAreNeverTargeted() {
+        for (boolean snooze : new boolean[]{false, true}) {
+            assertEquals(Action.SKIP, FilterService.actionFor(snooze, true, true));
+            assertEquals(Action.SKIP, FilterService.actionFor(snooze, true, false));
         }
-        assertEquals(Action.SNOOZE, FilterService.actionFor(TELEGRAM + ".other", false, true));
-        assertEquals(Action.SNOOZE, FilterService.actionFor("other", true, false));
     }
 
     @Test public void sameKeyNeedsANewMatchAndRespectsExceptions() {
@@ -34,11 +36,10 @@ public class TelegramFilterTest {
                 TELEGRAM, "쿠폰", "", "chat"));
     }
 
-    @Test public void messageHistoryAloneCannotTriggerDismissal() {
+    @Test public void messageHistoryAloneCannotTriggerEitherAction() {
         CharSequence[] messages = {"쿠폰", "작업 완료"};
-        assertArrayEquals(new CharSequence[]{"작업 완료"}, FilterService.messageFallback(Action.DISMISS, messages));
-        assertSame(messages, FilterService.messageFallback(Action.SNOOZE, messages));
-        assertNull(FilterService.messageFallback(Action.DISMISS, null));
+        assertArrayEquals(new CharSequence[]{"작업 완료"}, FilterService.messageFallback(messages));
+        assertNull(FilterService.messageFallback(null));
     }
 
     @Test public void historyRequiresConfirmationOfTheRequestedAction() {

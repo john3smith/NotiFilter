@@ -4,9 +4,10 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.ToLongFunction;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/** Main-thread-only requests, offered in monotonic elapsed-time order. */
+/** Shared by posted events and background scans of existing notifications. */
 final class PendingRemovals<T> {
     private final LinkedHashMap<String, T> entries = new LinkedHashMap<>();
     private final int capacity;
@@ -20,13 +21,19 @@ final class PendingRemovals<T> {
     }
 
     boolean offer(String key, Supplier<T> factory, long now) {
+        return offer(key, factory, now, item -> false);
+    }
+
+    synchronized boolean offer(String key, Supplier<T> factory, long now, Predicate<T> samePost) {
         Iterator<Map.Entry<String, T>> iterator = entries.entrySet().iterator();
         while (iterator.hasNext()) {
             T oldest = iterator.next().getValue();
             if (now - requestedAt.applyAsLong(oldest) <= maxAge) break;
             iterator.remove();
         }
-        if (entries.size() >= capacity && !entries.containsKey(key)) return false;
+        T previous = entries.get(key);
+        if (previous != null && samePost.test(previous)) return false;
+        if (previous == null && entries.size() >= capacity) return false;
         T value = factory.get();
         // A refreshed key must move to the tail, preserving timestamp ordering.
         entries.remove(key);
@@ -34,6 +41,6 @@ final class PendingRemovals<T> {
         return true;
     }
 
-    T remove(String key) { return entries.remove(key); }
-    void clear() { entries.clear(); }
+    synchronized T remove(String key) { return entries.remove(key); }
+    synchronized void clear() { entries.clear(); }
 }

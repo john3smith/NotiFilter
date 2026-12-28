@@ -454,7 +454,10 @@ public final class MainActivity extends Activity {
             }
         }
 
-        TextView foot = text("텔레그램은 규칙에 맞는 개별 알림만 한 번 지우고 묶음 요약은 남깁니다. 다른 앱은 24시간씩 숨깁니다. 이미 숨긴 알림은 일시정지하거나 규칙을 꺼도 시간이 지나야 다시 나타날 수 있습니다.", 12, MUTED, false);
+        TextView foot = text(store.snoozeEnabled()
+                ? "24시간 숨김 켜짐 · 규칙에 맞는 알림을 24시간 숨깁니다. 같은 대화의 새 메시지도 숨겨질 수 있습니다."
+                : "규칙에 맞는 개별 알림만 한 번 지웁니다. 새 알림은 다시 검사합니다. 설정에서 24시간 숨김을 켤 수 있습니다.",
+                12, MUTED, false);
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
         fp.topMargin = dp(8);
         root.addView(foot, fp);
@@ -1215,7 +1218,7 @@ public final class MainActivity extends Activity {
                     boolean pausedNow = store.isPaused();
                     scanInBackground(() -> FilterService.applyCurrentNotificationRuleOnce(savedRule), count -> {
                         String message = count < 0 ? "규칙 추가됨 · 1회 적용하려면 알림 접근 연결을 확인해 주세요"
-                                : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 숨김 요청";
+                                : "규칙 추가됨 · 1회 적용: 기존 알림 " + count + "개 처리 요청";
                         if (pausedNow) message += " · 일시정지 유지";
                         Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
                     });
@@ -1226,7 +1229,7 @@ public final class MainActivity extends Activity {
                     scanInBackground(() -> FilterService.clearExistingForNewRule(scanRule), existing ->
                             Toast.makeText(getApplicationContext(), existing < 0
                                     ? result + " · 기존 알림 확인에는 알림 접근이 필요합니다"
-                                    : result + " · 기존 알림 " + existing + "개 숨김 요청",
+                                    : result + " · 기존 알림 " + existing + "개 처리 요청",
                                     Toast.LENGTH_LONG).show());
                 }
             });
@@ -1443,7 +1446,7 @@ public final class MainActivity extends Activity {
 
     private void showScanResult(int count) {
         Toast.makeText(getApplicationContext(), count < 0 ? "기존 알림을 검사하려면 알림 접근 연결이 필요합니다."
-                : "기존 알림 " + count + "개 숨김 요청 · 실제 숨김 확인 후 이력에 기록합니다.", Toast.LENGTH_LONG).show();
+                : "기존 알림 " + count + "개 처리 요청 · 실제 처리 확인 후 이력에 기록합니다.", Toast.LENGTH_LONG).show();
     }
 
     private void showAppPicker(List<AppOption> apps, AppSelection onSelected) {

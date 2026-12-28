@@ -14,6 +14,16 @@ public class PendingRemovalsTest {
     private boolean offer(PendingRemovals<Long> pending, String key, long value, long now) {
         return pending.offer(key,()->value,now);
     }
+    @Test public void overlappingScansRequestEachPostOnlyOnce() {
+        PendingRemovals<Long> pending = create(1);
+        assertTrue(pending.offer("chat", () -> 1L, 1, post -> post == 1));
+        assertFalse(pending.offer("chat", () -> 1L, 2, post -> post == 1));
+        assertTrue(pending.offer("chat", () -> 3L, 3, post -> post == 3));
+        assertEquals(Long.valueOf(3), pending.remove("chat"));
+        assertTrue(pending.offer("chat", () -> 4L, 4, post -> post == 4));
+        assertTrue(pending.offer("chat", () -> 4L, 30005, post -> post == 4));
+    }
+
     @Test public void fullCapacityDoesNotExtractNotificationContent() {
         PendingRemovals<Long> pending=create(1);
         pending.offer("a",()->0L,0);

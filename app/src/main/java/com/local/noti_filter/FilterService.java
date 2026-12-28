@@ -39,18 +39,15 @@ public final class FilterService extends NotificationListenerService {
         }
     }
 
-    // Telegram may update one key with new messages for the same conversation.
-    // Never snooze that key or dismiss a summary (which could clear other chats).
-    static Action actionFor(String pkg, boolean summary, boolean clearable) {
-        if ("org.telegram.messenger".equals(pkg) || "org.telegram.messenger.web".equals(pkg)
-                || "org.telegram.messenger.beta".equals(pkg) || "org.thunderdog.challegram".equals(pkg)) {
-            return summary || !clearable ? Action.SKIP : Action.DISMISS;
-        }
-        return Action.SNOOZE;
+    // A group summary may cover unrelated notifications. Never target it directly.
+    static Action actionFor(boolean snooze, boolean summary, boolean clearable) {
+        if (summary) return Action.SKIP;
+        if (snooze) return Action.SNOOZE;
+        return clearable ? Action.DISMISS : Action.SKIP;
     }
 
-    private static Action actionFor(StatusBarNotification sbn) {
-        return actionFor(sbn.getPackageName(),
+    private Action actionFor(StatusBarNotification sbn) {
+        return actionFor(rules.snoozeEnabled(),
                 (sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0, sbn.isClearable());
     }
 
@@ -121,16 +118,15 @@ public final class FilterService extends NotificationListenerService {
         String matched = matchingText(rules, sbn);
         if (matched == null) return false;
         try {
-            if (action == Action.DISMISS) {
-                // Posted events and picker scans can refer to an older version of this key.
-                StatusBarNotification[] active = getActiveNotifications(new String[]{sbn.getKey()});
-                if (active == null || active.length != 1 || active[0] == null) return false;
-                StatusBarNotification current = active[0];
-                if (!sbn.getKey().equals(current.getKey()) || sbn.getPostTime() != current.getPostTime()
-                        || actionFor(current) != action || !matched.equals(matchingText(rules, current))) return false;
-            }
+            // Posted events and picker scans can refer to an older version of this key.
+            StatusBarNotification[] active = getActiveNotifications(new String[]{sbn.getKey()});
+            if (active == null || active.length != 1 || active[0] == null) return false;
+            StatusBarNotification current = active[0];
+            if (!sbn.getKey().equals(current.getKey()) || sbn.getPostTime() != current.getPostTime()
+                    || actionFor(current) != action || !matched.equals(matchingText(rules, current))) return false;
             long now = SystemClock.elapsedRealtime();
-            if (!pending.offer(sbn.getKey(), () -> new Pending(sbn, matched, now, action), now)) return false;
+            if (!pending.offer(sbn.getKey(), () -> new Pending(sbn, matched, now, action), now,
+                    previous -> previous.postTime == sbn.getPostTime())) return false;
             if (action == Action.DISMISS) cancelNotification(sbn.getKey());
             else snoozeNotification(sbn.getKey(), HIDE_DURATION_MS);
             return true;
@@ -183,15 +179,14 @@ public final class FilterService extends NotificationListenerService {
             PackageManager pm = service.getPackageManager();
             for (StatusBarNotification sbn : active) {
                 if (sbn == null || service.getPackageName().equals(sbn.getPackageName())) continue;
-                Action action = actionFor(sbn);
-                if (action == Action.SKIP) continue;
+                if (service.actionFor(sbn) == Action.SKIP) continue;
                 String pkg = sbn.getPackageName();
                 if (pkg == null || pkg.isEmpty()) continue;
                 String label = pkg;
                 try { label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(); }
                 catch (PackageManager.NameNotFoundException | RuntimeException unavailable) { /* Use package. */ }
-                String original = notificationText(sbn.getNotification(), action).trim();
-                String visible = publicText(sbn.getNotification(), action).trim();
+                String original = notificationText(sbn.getNotification()).trim();
+                String visible = publicText(sbn.getNotification()).trim();
                 if (!sbn.getUser().equals(android.os.Process.myUserHandle())) label += " · 다른 프로필";
                 boolean hasOriginal = !RuleExpression.isBlank(original);
                 result.add(new ActiveNotification(pkg, label, hasOriginal ? original : visible,
@@ -230,10 +225,9 @@ public final class FilterService extends NotificationListenerService {
     }
 
     private static String matchingText(List<Rule> rules, StatusBarNotification sbn) {
-        Action action = actionFor(sbn);
         return matchingText(rules, sbn.getPackageName(),
-                notificationText(sbn.getNotification(), action),
-                publicText(sbn.getNotification(), action), sbn.getKey());
+                notificationText(sbn.getNotification()),
+                publicText(sbn.getNotification()), sbn.getKey());
     }
 
     static String matchingText(List<Rule> rules, String sourcePackage, String original, String visible) {
@@ -258,13 +252,13 @@ public final class FilterService extends NotificationListenerService {
         return null;
     }
 
-    private static String publicText(Notification notification, Action action) {
+    private static String publicText(Notification notification) {
         // Read only the public replacement supplied by Android; never recover
         // protected content or recursively follow an untrusted publicVersion.
-        return notification == null ? "" : notificationText(notification.publicVersion, action);
+        return notification == null ? "" : notificationText(notification.publicVersion);
     }
 
-    private static String notificationText(Notification notification, Action action) {
+    private static String notificationText(Notification notification) {
         if (notification == null) return "";
         Bundle extras = notification.extras;
         if (extras == null) return "";
@@ -277,13 +271,13 @@ public final class FilterService extends NotificationListenerService {
                     extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES),
                     extras.getCharSequence(Notification.EXTRA_SUB_TEXT),
                     extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT),
-                    messageFallback(action, messagingTexts(extras)));
+                    messageFallback(messagingTexts(extras)));
         } catch (RuntimeException malformed) { return ""; }
     }
 
     // A prior message in the chat must not trigger removal of the newest one.
-    static CharSequence[] messageFallback(Action action, CharSequence[] messages) {
-        if (action != Action.DISMISS || messages == null || messages.length < 2) return messages;
+    static CharSequence[] messageFallback(CharSequence[] messages) {
+        if (messages == null || messages.length < 2) return messages;
         return new CharSequence[]{messages[messages.length - 1]};
     }
 
