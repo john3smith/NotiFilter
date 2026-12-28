@@ -12,7 +12,7 @@ public final class RuleStore {
     private static final String PREFS = "filter_rules";
     private static final String KEY_RULES = "rules";
     private static final String KEY_PAUSED = "paused";
-    private static final String KEY_SNOOZE = "snooze_24h";
+    private static final String LEGACY_SNOOZE = "snooze_24h";
     private static final String KEY_SORT = "sort_order";
     // Absent = legacy "," AND / ";" OR grammar; 2 = ";" AND only.
     private static final String KEY_FORMAT = "rules_format";
@@ -34,14 +34,13 @@ public final class RuleStore {
 
     public boolean isPaused() { return prefs.getBoolean(KEY_PAUSED, false); }
     public void setPaused(boolean value) { prefs.edit().putBoolean(KEY_PAUSED, value).apply(); }
-    public boolean snoozeEnabled() { return prefs.getBoolean(KEY_SNOOZE, false); }
-    public void setSnoozeEnabled(boolean enabled) { prefs.edit().putBoolean(KEY_SNOOZE, enabled).apply(); }
     public RuleOrder.Mode sortOrder() { return RuleOrder.Mode.fromKey(prefs.getString(KEY_SORT, "newest")); }
     public void setSortOrder(RuleOrder.Mode mode) { prefs.edit().putString(KEY_SORT, mode.key).apply(); }
 
     public synchronized List<Rule> load() {
         synchronized (MIGRATION_LOCK) {
-            if (prefs.getInt(KEY_FORMAT, LEGACY_FORMAT) < CURRENT_FORMAT) migrate();
+            boolean legacyGrammar = prefs.getInt(KEY_FORMAT, LEGACY_FORMAT) < CURRENT_FORMAT;
+            if (legacyGrammar || prefs.contains(LEGACY_SNOOZE)) migrate(legacyGrammar);
         }
         String encoded = prefs.getString(KEY_RULES, "[]");
         if (encoded.equals(cachedJson) && cachedRules != null) return new ArrayList<>(cachedRules);
@@ -75,27 +74,33 @@ public final class RuleStore {
         return next;
     }
 
-    /** Rewrites legacy ","/";" rules once; rules and format version are committed together. */
-    private void migrate() {
-        if (!prefs.contains(KEY_RULES)) {
-            prefs.edit().putInt(KEY_FORMAT, CURRENT_FORMAT).commit();
-            return;
-        }
+    // Copy v1.0.49's preference only to rules already on this device, never to imports or new rules.
+    private void migrate(boolean legacyGrammar) {
         String encoded = prefs.getString(KEY_RULES, "[]");
-        List<Rule> legacy;
+        boolean snooze = prefs.getBoolean(LEGACY_SNOOZE, false);
+        List<Rule> existing;
         try {
-            legacy = parseStrict(encoded);
+            existing = parseStrict(encoded, snooze);
         } catch (JSONException invalid) {
-            // Leave unreadable data untouched; load() keeps failing closed for it.
-            return;
+            return; // Keep unreadable data and its original settings intact.
         }
-        // One editor updates both keys in memory together; if the disk write fails, the legacy
-        // file is still intact there and the deterministic migration reruns in the next process.
-        prefs.edit().putString(KEY_RULES, encode(RuleMigration.fromLegacy(legacy)))
-                .putInt(KEY_FORMAT, CURRENT_FORMAT).commit();
+        if (legacyGrammar) existing = RuleMigration.fromLegacy(existing);
+        SharedPreferences.Editor editor = prefs.edit().remove(LEGACY_SNOOZE)
+                .putInt(KEY_FORMAT, CURRENT_FORMAT);
+        if (prefs.contains(KEY_RULES) && (legacyGrammar || snooze)) {
+            editor.putString(KEY_RULES, encode(existing));
+        }
+        boolean queue = snooze && !existing.isEmpty() && prefs.contains(RuleBackupJob.URI);
+        if (queue) RuleBackupJob.mark(editor, System.currentTimeMillis());
+        editor.commit();
+        if (queue) RuleBackupJob.schedule(app);
     }
 
     static List<Rule> parseStrict(String encoded) throws JSONException {
+        return parseStrict(encoded, false);
+    }
+
+    private static List<Rule> parseStrict(String encoded, boolean legacySnooze) throws JSONException {
         List<Rule> result = new ArrayList<>();
         JSONArray array = new JSONArray(encoded);
         for (int i = 0; i < array.length(); i++) {
@@ -106,6 +111,7 @@ public final class RuleStore {
                     || !(item.get("phrase") instanceof String)
                     || !(item.get("enabled") instanceof Boolean)
                     || (item.has("exceptions") && !(item.get("exceptions") instanceof String))
+                    || (item.has("snooze24h") && !(item.get("snooze24h") instanceof Boolean))
                     || (item.has("literal") && !(item.get("literal") instanceof Boolean))
                     || (item.has("exact") && !(item.get("exact") instanceof Boolean))
                     || (item.has("ignoreSpaces") && !(item.get("ignoreSpaces") instanceof Boolean))
@@ -117,7 +123,7 @@ public final class RuleStore {
                     item.optString("app"), item.getString("phrase"), item.getBoolean("enabled"),
                     item.optBoolean("literal", false), item.optBoolean("exact", false),
                     item.optString("notificationKey", null), item.optBoolean("matchBlank", false),
-                    item.optString("exceptions", "")));
+                    item.optString("exceptions", ""), item.optBoolean("snooze24h", legacySnooze)));
         }
         return result;
     }
@@ -136,7 +142,7 @@ public final class RuleStore {
         String encoded = encode(rules);
         boolean queue = prefs.contains(RuleBackupJob.URI) && !encoded.equals(previous);
         if (queue) RuleBackupJob.mark(editor, System.currentTimeMillis());
-        editor.putString(KEY_RULES, encoded).putInt(KEY_FORMAT, CURRENT_FORMAT).apply();
+        editor.remove(LEGACY_SNOOZE).putString(KEY_RULES, encoded).putInt(KEY_FORMAT, CURRENT_FORMAT).apply();
         if (queue) RuleBackupJob.schedule(app);
     }
 
@@ -153,6 +159,8 @@ public final class RuleStore {
                 item.put("enabled", rule.enabled);
                 item.put("literal", rule.literal);
                 item.put("exact", rule.exact);
+                // Omit false so older backups retain their canonical encoding.
+                if (rule.snooze24h) item.put("snooze24h", true);
                 if (rule.notificationKey != null) item.put("notificationKey", rule.notificationKey);
                 else if (rule.matchBlank) item.put("matchBlank", true);
                 array.put(item);

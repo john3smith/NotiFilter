@@ -12,7 +12,14 @@ public final class RuleMatcher {
 
     static boolean matches(List<Rule> rules, String sourcePackage, String notificationText,
                            boolean includeExact, String alternateText) {
-        if (rules == null || sourcePackage == null || notificationText == null) return false;
+        return find(rules, sourcePackage, notificationText, includeExact, alternateText) != null;
+    }
+
+    // An explicit snooze wins over a matching dismiss rule, regardless of list order.
+    static Rule find(List<Rule> rules, String sourcePackage, String notificationText,
+                     boolean includeExact, String alternateText) {
+        Rule match = null;
+        if (rules == null || sourcePackage == null || notificationText == null) return null;
         String compactHaystack = null;
         String compactAlternate = null;
         for (Rule rule : rules) {
@@ -25,9 +32,12 @@ public final class RuleMatcher {
                         : Rule.stripSpaces(alternateText.toLowerCase(Locale.ROOT));
             }
             if (rule.matchesNormalized(compactHaystack)
-                    && !rule.excludes(compactHaystack, compactAlternate)) return true;
+                    && !rule.excludes(compactHaystack, compactAlternate)) {
+                if (rule.snooze24h) return rule;
+                match = rule;
+            }
         }
-        return false;
+        return match;
     }
 
     public static boolean isValidExpression(String expression) {

@@ -18,10 +18,11 @@ final class BackupChecks {
                 new Rule(4, "", "모든 앱", "택배;발송", true),
                 new Rule(5, "pkg", "앱", "", true, false, true, "example-key"),
                 new Rule(6, "", "", "", true, false, true, null, true),
-                new Rule(7, "", "", "배송", true, false, false, null, false, "긴급;VIP"),
+                new Rule(7, "", "", "배송", true, false, false, null, false, "긴급;VIP", true),
                 new Rule(8, "pkg", "앱", "배송 완료", true, false, false, null, false, "직접 수령"));
         byte[] bytes = RuleBackupFile.create(rules);
         List<Rule> parsed = RuleBackupFile.parse(bytes);
+        check(parsed.get(4).snooze24h && !parsed.get(5).snooze24h, "per-rule snooze");
         check("긴급;VIP".equals(parsed.get(4).exceptions), "exceptions preserved");
         check("직접 수령".equals(parsed.get(5).exceptions), "space rule exceptions preserved");
         check(!RuleStore.encode(rules).contains("ignoreSpaces"), "canonical backup omits ignoreSpaces");

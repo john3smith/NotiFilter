@@ -10,6 +10,7 @@ public final class Rule {
     public final String exceptions;
     private final String[] excludedTerms;
     public final boolean enabled;
+    public final boolean snooze24h;
     public final boolean literal;
     public final boolean exact;
     private final String compactPhrase;
@@ -43,6 +44,14 @@ public final class Rule {
 
     Rule(long id, String packageName, String appName, String phrase, boolean enabled,
          boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions) {
+        this(id, packageName, appName, phrase, enabled, literal, exact, notificationKey, matchBlank,
+                exceptions, false);
+    }
+
+    Rule(long id, String packageName, String appName, String phrase, boolean enabled,
+         boolean literal, boolean exact, String notificationKey, boolean matchBlank, String exceptions,
+         boolean snooze24h) {
+        this.snooze24h = snooze24h;
         this.id = id;
         this.packageName = packageName == null ? "" : packageName;
         this.appName = appName == null ? "" : appName;
@@ -70,7 +79,7 @@ public final class Rule {
 
     public Rule withEnabled(boolean value) {
         return new Rule(id, packageName, appName, phrase, value, literal, exact,
-                notificationKey, matchBlank, exceptions);
+                notificationKey, matchBlank, exceptions, snooze24h);
     }
 
     boolean matchesBlankNotification(String sourcePackage, String key) {
