@@ -1229,7 +1229,7 @@ public final class MainActivity extends Activity {
                         prefilled ? "차단 규칙 수정" : "차단 규칙 추가",
                         "선택한 앱에서 조건에 맞는 알림을 자동으로 숨깁니다.")
                 .setView(formScroll).setNegativeButton("취소", null)
-                .setPositiveButton(editing && !original.enabled ? "저장" : "미리보기", null).create();
+                .setPositiveButton("저장", null).create();
         addRuleDialog = dialog;
         AppCatalog.Listener listener=(available,busy,failed)->{
             if(addRuleDialog!=dialog || !dialog.isShowing() || isDestroyed())return;
@@ -1332,49 +1332,13 @@ public final class MainActivity extends Activity {
                     rules.add(savedRule);
                 }
                 boolean once = applyOnce != null && applyOnce.isChecked();
-                Runnable commit = () -> saveReviewed(dialog, rules, savedRule, editing, fromNotification, once);
-                if (savedRule.enabled) preview(dialog, savedRule, rules, source, once, commit);
-                else commit.run();
+                saveReviewed(dialog, rules, savedRule, editing, fromNotification, once);
             });
         });
         dialog.show();
         ModernDialog.applyChrome(dialog);
         // Show the form before querying packages or reading the on-disk label cache.
         catalog.subscribe(listener);
-    }
-
-    private void preview(AlertDialog editor, Rule rule, List<Rule> rules,
-                         FilterService.ActiveNotification source, boolean once, Runnable commit) {
-        if (reviewDialog != null && reviewDialog.isShowing()) return;
-        TextView report = text("현재 알림을 확인하고 있습니다…", 15, INK, false);
-        report.setPadding(dp(20), dp(8), dp(20), dp(8));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(report);
-        AlertDialog dialog = ModernDialog.builder(this, "적용 미리보기", null)
-                .setView(scroll).setNegativeButton("수정", null)
-                .setPositiveButton("저장", (d, w) -> {
-                    if (addRuleDialog == editor && editor.isShowing()) commit.run();
-                }).create();
-        reviewDialog = dialog;
-        ModernDialog.show(dialog, false);
-        Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        save.setEnabled(false);
-        notificationLoader.execute(() -> {
-            String result;
-            try {
-                result = RulePreview.describe(rule, rules, FilterService.activeNotifications(), source,
-                        store.protections(), FilterService.minuteNow());
-            } catch (RuntimeException unavailable) { result = "현재 알림을 확인하지 못했습니다."; }
-            String summary = (store.isPaused() && !once ? "일시정지 중 · 저장만 합니다."
-                    : "저장하면 현재 알림을 다시 확인해 한 번 적용합니다.")
-                    + "\n" + rule.description() + (rule.snooze24h ? " · 24시간 숨김" : " · 한 번 지우기")
-                    + "\n\n" + result;
-            runOnUiThread(() -> {
-                if (destroying || !dialog.isShowing() || addRuleDialog != editor) return;
-                report.setText(summary);
-                save.setEnabled(true);
-            });
-        });
     }
 
     private void saveReviewed(AlertDialog dialog, List<Rule> rules, Rule savedRule, boolean editing,
@@ -1528,7 +1492,7 @@ public final class MainActivity extends Activity {
                     } else {
                         items.addAll(snapshot); adapter.notifyDataSetChanged(); list.setEnabled(true);
                         status.setText(items.isEmpty() ? "읽을 수 있는 알림이 없습니다. 보안폴더 알림이 없다면 보안폴더의 알림 설정을 확인해 주세요."
-                                : "저장 전 적용 대상을 확인하세요. 일시정지 중에는 직접 선택해야 한 번 적용됩니다.");
+                                : "알림을 선택해 저장하면 현재 알림에 1회 적용합니다. 일시정지 중에는 직접 선택해야 한 번 적용됩니다.");
                     }
                 });
             });

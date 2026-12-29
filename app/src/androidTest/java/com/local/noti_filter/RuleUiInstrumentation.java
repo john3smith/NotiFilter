@@ -54,7 +54,7 @@ public final class RuleUiInstrumentation extends Instrumentation {
             MainActivity activity=screen;waitForIdleSync();ArrayList<Long> times=new ArrayList<>();
             if (safetyChecks) {
                 SafetyChecks.run(this, activity);
-                result.putString("stream","PASS options, preview, pause, save, search and recovery\n");
+                result.putString("stream","PASS options, direct save, pause, search and recovery\n");
                 finish(android.app.Activity.RESULT_OK,result);
                 return;
             }
