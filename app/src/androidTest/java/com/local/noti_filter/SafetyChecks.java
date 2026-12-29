@@ -56,26 +56,42 @@ final class SafetyChecks {
             RuleUiInstrumentation.ui(test, () -> {
                 verifyButton(editor.findViewById(R.id.rule_start));
                 verifyButton(editor.findViewById(R.id.rule_end));
-                verifyButton(editor.getButton(-1));
-                editor.getButton(-1).performClick();
+                Button save = editor.getButton(-1);
+                check("저장".equals(save.getText().toString()), "positive label " + save.getText());
+                verifyButton(save);
+                verifyButton(editor.getButton(-2));
+                save.performClick();
             });
             test.waitForIdleSync();
-            AlertDialog preview = (AlertDialog)RuleUiInstrumentation.field(screen,"reviewDialog");
-            for (int i = 0; i < 50 && !preview.getButton(-1).isEnabled(); i++) Thread.sleep(100);
-            test.waitForIdleSync();
-            check(store.load().size() == before.size(),"preview saved early");
-            RuleUiInstrumentation.ui(test, () -> {
-                verifyButton(preview.getButton(-1));
-                verifyButton(preview.getButton(-2));
-                preview.getButton(-1).performClick();
-            });
-            test.waitForIdleSync();
+            check(RuleUiInstrumentation.field(screen, "reviewDialog") == null, "preview dialog opened on add");
+            check(RuleUiInstrumentation.field(screen, "addRuleDialog") == null, "editor remained open on add");
             List<Rule> current = store.load();
-            Rule saved = current.get(current.size()-1);
+            check(current.size() == before.size() + 1, "direct save count");
+            Rule saved = current.get(current.size() - 1);
             check(store.isPaused() && saved.options.any && saved.options.start == 1320
                     && saved.options.end == 420 && saved.phrase.equals(fixture.phrase), "save options");
+            RuleUiInstrumentation.ui(test, () -> {
+                try { show.invoke(screen, saved, null); }
+                catch (Exception e) { throw new RuntimeException(e); }
+            });
+            test.waitForIdleSync();
+            AlertDialog editDialog = (AlertDialog)RuleUiInstrumentation.field(screen, "addRuleDialog");
+            RuleUiInstrumentation.ui(test, () -> {
+                Button save = editDialog.getButton(-1);
+                check("저장".equals(save.getText().toString()), "edit positive label " + save.getText());
+                verifyButton(save);
+                verifyButton(editDialog.getButton(-2));
+                ((android.widget.EditText)editDialog.findViewById(R.id.rule_phrase)).setText("배송;변경");
+                save.performClick();
+            });
+            test.waitForIdleSync();
+            check(RuleUiInstrumentation.field(screen, "reviewDialog") == null, "preview dialog opened on edit");
+            check(RuleUiInstrumentation.field(screen, "addRuleDialog") == null, "editor remained open on edit");
+            current = store.load();
+            Rule updated = current.get(current.size() - 1);
+            check(updated.id == saved.id && "배송;변경".equals(updated.phrase) && updated.enabled, "direct edit save");
             RuleUiInstrumentation.ui(test, () -> verifyButton(screen.findViewById(R.id.rule_search)));
-            store.delete(before, Collections.singletonList(saved));
+            store.delete(before, Collections.singletonList(updated));
             check(store.undoDelete() && !store.undoDelete(), "undo duplicate");
             check(store.load().size() == current.size(), "undo size");
             store.restore(new ArrayList<>(), null);
