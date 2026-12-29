@@ -860,8 +860,8 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
         pp.topMargin = dp(2);
         names.addView(phrase, pp);
-        names.addView(text((rule.options.any ? "하나 이상 · " : "") + rule.options.summary()
-                + " · 처리 " + store.count(rule.id) + "회", 13, MUTED, false));
+        names.addView(text((rule.options.any ? "하나 이상 · " : "")
+                + "처리 " + store.count(rule.id) + "회", 13, MUTED, false));
         if (rule.snooze24h) names.addView(text(getString(R.string.snooze_title), 14, BLUE, true));
         if (!exceptionInfo.isEmpty()) names.addView(text(exceptionInfo.trim(), 14, MUTED, false));
         LinearLayout.LayoutParams namesParams = new LinearLayout.LayoutParams(0, -2, 1);
@@ -1018,15 +1018,45 @@ public final class MainActivity extends Activity {
         return check;
     }
 
-    private Button timeButton(LinearLayout times, String label, int[] minutes, int index, int id) {
-        Button b = button(label + " " + RuleOptions.clock(minutes[index]), false);
-        b.setId(id);
-        b.setOnClickListener(v -> new android.app.TimePickerDialog(this, (picker, hour, minute) -> {
-            minutes[index] = hour * 60 + minute;
-            b.setText(getString(R.string.rule_time_label, label, RuleOptions.clock(minutes[index])));
-        }, minutes[index] / 60, minutes[index] % 60, true).show());
-        times.addView(b, new LinearLayout.LayoutParams(-1, -2));
-        return b;
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void configurePhraseInput(EditText phrase) {
+        ModernDialog.styleInput(this, phrase);
+        phrase.setSingleLine(false);
+        phrase.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        phrase.setHorizontallyScrolling(false);
+        phrase.setMinLines(6);
+        phrase.setMaxLines(6);
+        phrase.setGravity(Gravity.TOP | Gravity.START);
+        phrase.setPadding(dp(14), dp(12), dp(22), dp(12));
+        phrase.setVerticalScrollBarEnabled(true);
+        phrase.setScrollbarFadingEnabled(false);
+        phrase.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        phrase.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            phrase.setScrollBarSize(dp(11));
+            GradientDrawable thumb = ModernDialog.rounded(this, Color.rgb(148, 163, 184), 4);
+            thumb.setSize(dp(5), dp(32));
+            GradientDrawable track = ModernDialog.rounded(this, Color.rgb(226, 232, 240), 4);
+            track.setSize(dp(5), dp(32));
+            phrase.setVerticalScrollbarThumbDrawable(
+                    new android.graphics.drawable.InsetDrawable(thumb, 0, dp(8), dp(6), dp(8)));
+            phrase.setVerticalScrollbarTrackDrawable(
+                    new android.graphics.drawable.InsetDrawable(track, 0, dp(8), dp(6), dp(8)));
+        } else {
+            phrase.setScrollBarSize(dp(6));
+        }
+        phrase.setOnTouchListener((v, event) -> {
+            if (v.canScrollVertically(-1) || v.canScrollVertically(1)) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+                int action = event.getActionMasked();
+                if (action == android.view.MotionEvent.ACTION_UP
+                        || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                }
+            }
+            return false;
+        });
     }
 
     private void showAddDialog() {
@@ -1099,8 +1129,7 @@ public final class MainActivity extends Activity {
 
         EditText phrase = new EditText(this);
         phrase.setId(R.id.rule_phrase);
-        ModernDialog.styleInput(this, phrase);
-        phrase.setMinHeight(dp(54));
+        configurePhraseInput(phrase);
         if (prefilled) {
             phrase.setText(original.phrase);
             phrase.setSelection(phrase.length());
@@ -1159,35 +1188,6 @@ public final class MainActivity extends Activity {
         RuleOptions initial = editing ? original.options : RuleOptions.DEFAULT;
         CheckBox any = option(content, R.id.rule_any, "하나 이상 포함 (OR)",
                 "세미콜론으로 나눈 문구 중 하나만 있어도 적용합니다. 끄면 모두 있어야 합니다.", initial.any);
-        CheckBox schedule = option(content, R.id.rule_schedule, "시간대 지정",
-                "매일 기기 시간 기준으로 시작부터 종료 직전까지 검사합니다.", initial.start >= 0);
-        LinearLayout times = new LinearLayout(this);
-        times.setOrientation(LinearLayout.VERTICAL);
-        int[] minutes = {initial.start < 0 ? 1320 : initial.start, initial.end < 0 ? 420 : initial.end};
-        timeButton(times, "시작", minutes, 0, R.id.rule_start);
-        timeButton(times, "종료", minutes, 1, R.id.rule_end);
-        times.setVisibility(schedule.isChecked() ? View.VISIBLE : View.GONE);
-        schedule.setOnCheckedChangeListener((v, on) -> {
-            ModernDialog.updateOptionCard(this, (LinearLayout)schedule.getParent(), schedule);
-            times.setVisibility(on ? View.VISIBLE : View.GONE);
-        });
-        content.addView(times);
-        content.addView(ModernDialog.sectionLabel(this, "프로필 범위"));
-        android.widget.RadioGroup profiles = new android.widget.RadioGroup(this);
-        int[] scopeIds = {View.generateViewId(), View.generateViewId(), View.generateViewId()};
-        String[] labels = {"모든 프로필", "이 프로필만", "다른 프로필만"};
-        for (int i = 0; i < labels.length; i++) {
-            android.widget.RadioButton radio = new android.widget.RadioButton(this);
-            radio.setId(scopeIds[i]);
-            radio.setText(labels[i]);
-            radio.setTextColor(INK);
-            radio.setSingleLine(false);
-            radio.setMinHeight(dp(48));
-            profiles.addView(radio, new android.widget.RadioGroup.LayoutParams(-1, -2));
-        }
-        profiles.check(scopeIds[initial.profile]);
-        content.addView(profiles);
-        content.addView(text("다른 프로필은 Android가 전달한 업무·보안폴더 등의 알림을 함께 뜻합니다.", 13, MUTED, false));
         CheckBox applyOnce = fromNotification && store.isPaused()
                 ? option(content, R.id.rule_apply_once, "지금 한 번 적용", "일시정지를 유지하며 이 규칙에 맞는 현재 알림을 처리합니다.", false)
                 : null;
@@ -1199,18 +1199,13 @@ public final class MainActivity extends Activity {
             boolean exactMode = exactCheck.isChecked();
             ((View)any.getParent()).setVisibility(exactMode ? View.GONE : View.VISIBLE);
             if (exactMode) {
-                phrase.setSingleLine(false);
-                phrase.setMaxLines(4);
                 phrase.setHint(prefilled && original.matchBlank ? blankRuleLabel(original)
                         : "예: 정확히 일치할 알림 전체 문구");
                 phraseLabel.setText("일치 문구 · 알림 전체 내용과 정확히 비교");
             } else if (initialLiteral) {
-                phrase.setSingleLine(false);
-                phrase.setMaxLines(4);
                 phrase.setHint("알림 문구 그대로 입력");
                 phraseLabel.setText("포함 문구 · 수정 시 세미콜론으로 구분");
             } else {
-                phrase.setSingleLine(true);
                 phrase.setHint("예: 택배;배송");
                 phraseLabel.setText("포함 문구 · 세미콜론으로 구분");
             }
@@ -1268,13 +1263,7 @@ public final class MainActivity extends Activity {
                 if (blank) exactCheck.setChecked(true);
                 boolean exactMode = exactCheck.isChecked();
                 boolean useAny = !exactMode && any.isChecked();
-                if (schedule.isChecked() && minutes[0] == minutes[1]) {
-                    Toast.makeText(this, "시작과 종료를 다르게 선택하세요.", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                int scope = profiles.indexOfChild(profiles.findViewById(profiles.getCheckedRadioButtonId()));
-                RuleOptions options = new RuleOptions(useAny, scope, schedule.isChecked() ? minutes[0] : -1,
-                        schedule.isChecked() ? minutes[1] : -1);
+                RuleOptions options = new RuleOptions(useAny);
                 boolean literalMode = !exactMode && !useAny && initialLiteral
                         && original.keepLiteralOnEdit(value);
                 String notificationKey = prefilled && blank

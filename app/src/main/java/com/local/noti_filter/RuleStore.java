@@ -121,7 +121,7 @@ public final class RuleStore {
             }
             int profile = integer(item, "profile", 0);
             int start = integer(item, "start", -1), end = integer(item, "end", -1);
-            if (profile < 0 || profile > 2 || !RuleOptions.valid(start, end)
+            if (profile < 0 || profile > 2 || !RuleOptions.validLegacySchedule(start, end)
                     || (item.has("any") && !(item.get("any") instanceof Boolean))
                     || (item.optBoolean("any") && (item.optBoolean("exact") || item.optBoolean("literal"))))
                 throw new JSONException("Invalid rule options");
@@ -130,7 +130,7 @@ public final class RuleStore {
                     item.optBoolean("literal", false), item.optBoolean("exact", false),
                     item.optString("notificationKey", null), item.optBoolean("matchBlank", false),
                     item.optString("exceptions", ""), item.optBoolean("snooze24h", legacySnooze),
-                    new RuleOptions(item.optBoolean("any"), profile, start, end)));
+                    new RuleOptions(item.optBoolean("any"))));
         }
         return result;
     }
@@ -222,11 +222,6 @@ public final class RuleStore {
                 // Omit false so older backups retain their canonical encoding.
                 if (rule.snooze24h) item.put("snooze24h", true);
                 if (rule.options.any) item.put("any", true);
-                if (rule.options.profile != 0) item.put("profile", rule.options.profile);
-                if (rule.options.start >= 0) {
-                    item.put("start", rule.options.start);
-                    item.put("end", rule.options.end);
-                }
                 if (rule.notificationKey != null) item.put("notificationKey", rule.notificationKey);
                 else if (rule.matchBlank) item.put("matchBlank", true);
                 array.put(item);
@@ -235,7 +230,7 @@ public final class RuleStore {
         return array.toString();
     }
 
-    /** Accepts canonical JSON as well as v1.0.43-v1.0.45 backups that wrote a boolean "ignoreSpaces". */
+    /** Accepts canonical JSON as well as legacy backups that wrote removed option fields. */
     static boolean matchesCanonicalOrLegacyIgnoreSpaces(String json, List<Rule> rules) throws JSONException {
         String canonical = encode(rules);
         if (json.equals(canonical)) return true;
@@ -246,6 +241,12 @@ public final class RuleStore {
             if (item.opt("ignoreSpaces") instanceof Boolean) {
                 item.remove("ignoreSpaces");
                 stripped = true;
+            }
+            for (String legacyKey : new String[]{"profile", "start", "end"}) {
+                if (item.opt(legacyKey) instanceof Integer) {
+                    item.remove(legacyKey);
+                    stripped = true;
+                }
             }
         }
         return stripped && array.toString().equals(canonical);

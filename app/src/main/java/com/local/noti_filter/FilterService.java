@@ -255,11 +255,6 @@ public final class FilterService extends NotificationListenerService {
         }
     }
 
-    static int minuteNow() {
-        java.time.LocalTime time = java.time.LocalTime.now();
-        return time.getHour() * 60 + time.getMinute();
-    }
-
     static boolean protectedText(String protection, String original, String visible) {
         if (protection == null || protection.isEmpty()) return false;
         String a = Rule.stripSpaces(original.toLowerCase(java.util.Locale.ROOT));
@@ -272,10 +267,10 @@ public final class FilterService extends NotificationListenerService {
     }
 
     static Match evaluate(List<Rule> rules, String pkg, String original, String visible, String key,
-                          boolean clearable, boolean other, int minute, String protection) {
+                          boolean clearable, String protection) {
         if (protectedText(protection, original, visible)) return null;
         List<Rule> eligible = new java.util.ArrayList<>();
-        for (Rule rule : rules) if (rule.enabled && rule.options.applies(other, minute)
+        for (Rule rule : rules) if (rule.enabled
                 && (rule.packageName.isEmpty() || rule.packageName.equals(pkg))) eligible.add(rule);
         return match(eligible, pkg, original, visible, key, clearable);
     }
@@ -284,7 +279,7 @@ public final class FilterService extends NotificationListenerService {
         if (isSummary(sbn)) return null;
         return evaluate(rules, sbn.getPackageName(), notificationText(sbn.getNotification()),
                 publicText(sbn.getNotification()), sbn.getKey(), sbn.isClearable(),
-                !sbn.getUser().equals(android.os.Process.myUserHandle()), minuteNow(), this.rules.protections());
+                this.rules.protections());
     }
 
     static String matchingText(List<Rule> rules, String sourcePackage, String original, String visible) {

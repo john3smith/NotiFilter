@@ -21,12 +21,26 @@ final class BackupChecks {
                 new Rule(7, "", "", "배송", true, false, false, null, false, "긴급;VIP", true),
                 new Rule(8, "pkg", "앱", "배송 완료", true, false, false, null, false, "직접 수령"));
         Rule scoped = new Rule(9, "pkg", "앱", "배송;도착", true, false, false, null, false, "예외",
-                true, new RuleOptions(true, 2, 1320, 420));
+                true, new RuleOptions(true));
         byte[] modern = RuleBackupFile.create(Collections.singletonList(scoped), "긴급;인증");
         Rule restoredScope = RuleBackupFile.parse(modern).get(0);
-        check(restoredScope.options.any && restoredScope.options.profile == 2
-                && restoredScope.options.start == 1320 && restoredScope.options.end == 420
-                && RuleBackupFile.protection(modern).equals("긴급;인증"), "restore options");
+        String modernEncoded = RuleStore.encode(Collections.singletonList(scoped));
+        check(!modernEncoded.contains("\"profile\"") && !modernEncoded.contains("\"start\"")
+                && !modernEncoded.contains("\"end\""), "canonical omits removed options");
+        check(restoredScope.options.any && RuleBackupFile.protection(modern).equals("긴급;인증"), "restore options");
+        // Verify v1.0.51-v1.0.52 backups with profile/start/end still restore cleanly.
+        org.json.JSONArray legacyScoped = new org.json.JSONArray(modernEncoded);
+        legacyScoped.getJSONObject(0).put("profile", 2).put("start", 1320).put("end", 420);
+        String legacyScopedJson = legacyScoped.toString();
+        String legacyScopedDigest = android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256")
+                .digest((legacyScopedJson + "\n" + org.json.JSONObject.quote("긴급;인증"))
+                        .getBytes(StandardCharsets.UTF_8)), android.util.Base64.NO_WRAP);
+        byte[] legacyScopedBytes = new org.json.JSONObject().put("format", "NotiFilter.rules.2").put("saved", 1L)
+                .put("rules", legacyScoped).put("protect", "긴급;인증").put("sha256", legacyScopedDigest)
+                .toString().getBytes(StandardCharsets.UTF_8);
+        List<Rule> restoredLegacyScoped = RuleBackupFile.parse(legacyScopedBytes);
+        check(restoredLegacyScoped.size() == 1 && restoredLegacyScoped.get(0).options.any,
+                "legacy schedule/profile backup restores cleanly");
         boolean rejected = false;
         try { RuleBackupFile.parse(new String(modern, StandardCharsets.UTF_8)
                 .replace("긴급", "변조").getBytes(StandardCharsets.UTF_8)); }
