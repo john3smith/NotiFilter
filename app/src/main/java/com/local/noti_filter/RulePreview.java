@@ -17,20 +17,19 @@ final class RulePreview {
     private static boolean similar(Rule a, Rule b) {
         if (!b.enabled || b.id == a.id || a.matchBlank != b.matchBlank) return false;
         if (!a.packageName.isEmpty() && !b.packageName.isEmpty() && !a.packageName.equals(b.packageName)) return false;
-        if (a.options.profile != 0 && b.options.profile != 0 && a.options.profile != b.options.profile) return false;
         if (a.notificationKey != null && b.notificationKey != null && !a.notificationKey.equals(b.notificationKey))
             return false;
         return Rule.stripSpaces(a.phrase).equalsIgnoreCase(Rule.stripSpaces(b.phrase));
     }
 
     static String describe(Rule rule, List<Rule> all, List<FilterService.ActiveNotification> items,
-                           FilterService.ActiveNotification selected, String protect, int minute) {
+                           FilterService.ActiveNotification selected, String protect) {
         StringBuilder details = new StringBuilder();
         int matches = 0, conflicts = 0, skipped = 0;
         StringBuilder warnings = new StringBuilder();
         for (Rule other : all) {
             if (similar(rule, other)) {
-                warnings.append("같은 문구의 활성 규칙이 있습니다. 시간대와 예외에 따라 겹칠 수 있습니다.\n");
+                warnings.append("같은 문구의 활성 규칙이 있습니다. 예외에 따라 겹칠 수 있습니다.\n");
                 break;
             }
         }
@@ -41,14 +40,10 @@ final class RulePreview {
                 warnings.append("선택한 알림은 고정되어 한 번 지울 수 없습니다.\n");
             if (FilterService.protectedText(protect, selected.original, selected.visible))
                 warnings.append("선택한 알림은 공통 예외가 보호합니다.\n");
-            if (!rule.options.applies(selected.other, minute))
-                warnings.append("선택한 알림의 프로필 또는 현재 시간이 조건 밖입니다.\n");
         }
-        if (rule.options.start >= 0 && !rule.options.applies(rule.options.profile == RuleOptions.OTHER, minute))
-            warnings.append("지금은 적용 시간대가 아닙니다.\n");
         if (items == null) return warnings + "알림 접근이 연결되지 않아 현재 알림을 확인하지 못했습니다.";
         for (FilterService.ActiveNotification n : items) {
-            if (n.publicRow || !rule.options.applies(n.other, minute)) continue;
+            if (n.publicRow) continue;
             FilterService.Match hit = FilterService.match(Collections.singletonList(rule), n.packageName,
                     n.original, n.visible, n.key, true);
             if (hit == null) continue;
@@ -64,7 +59,7 @@ final class RulePreview {
                     .append("\n").append(shortText(hit.text.isEmpty() ? "문구 없음" : hit.text));
             boolean overlap = false;
             for (Rule other : all) {
-                if (other.id == rule.id || !other.enabled || !other.options.applies(n.other, minute)) continue;
+                if (other.id == rule.id || !other.enabled) continue;
                 if (FilterService.match(Collections.singletonList(other), n.packageName, n.original,
                         n.visible, n.key, n.clearable) == null) continue;
                 if (!overlap) conflicts++;

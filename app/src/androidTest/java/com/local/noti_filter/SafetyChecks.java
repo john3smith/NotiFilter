@@ -3,9 +3,14 @@ package com.local.noti_filter;
 import android.app.AlertDialog;
 import android.app.Instrumentation;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.TextView;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,6 +19,21 @@ import java.util.List;
 final class SafetyChecks {
     private static void check(boolean ok, String message) {
         if (!ok) throw new AssertionError(message);
+    }
+
+    private static boolean containsText(View view, String needle) {
+        if (view == null) return false;
+        if (view instanceof TextView) {
+            CharSequence t = ((TextView) view).getText();
+            if (t != null && t.toString().contains(needle)) return true;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (containsText(g.getChildAt(i), needle)) return true;
+            }
+        }
+        return false;
     }
 
     private static void verifyButton(Button b) {
@@ -48,14 +68,56 @@ final class SafetyChecks {
             test.waitForIdleSync();
             AlertDialog editor = (AlertDialog)RuleUiInstrumentation.field(screen,"addRuleDialog");
             RuleUiInstrumentation.ui(test, () -> {
+                View decor = editor.getWindow().getDecorView();
+                check(!containsText(decor, "시간대 지정"), "schedule option still shown");
+                check(!containsText(decor, "프로필 범위"), "profile scope still shown");
+                check(!containsText(decor, "모든 프로필"), "profile radio still shown");
                 check(!((CheckBox)editor.findViewById(R.id.rule_apply_once)).isChecked(), "paused default");
-                editor.findViewById(R.id.rule_any).performClick();
-                editor.findViewById(R.id.rule_schedule).performClick();
+                EditText phrase = editor.findViewById(R.id.rule_phrase);
+                check(phrase.getMinLines() == 6 && phrase.getMaxLines() == 6, "phrase 6 lines");
+                check(phrase.isVerticalScrollBarEnabled() && !phrase.isScrollbarFadingEnabled(),
+                        "phrase right scrollbar");
+                StringBuilder many = new StringBuilder();
+                for (int i = 1; i <= 14; i++) {
+                    if (i > 1) many.append('\n');
+                    many.append("줄").append(i).append(" 테스트 알림 포함 문구");
+                }
+                phrase.setText(many.toString());
+                phrase.setSelection(0);
+                phrase.scrollTo(0, 0);
             });
             test.waitForIdleSync();
+            int[] dragScroll = {0};
             RuleUiInstrumentation.ui(test, () -> {
-                verifyButton(editor.findViewById(R.id.rule_start));
-                verifyButton(editor.findViewById(R.id.rule_end));
+                EditText phrase = editor.findViewById(R.id.rule_phrase);
+                check(phrase.canScrollVertically(1), "phrase should be scrollable");
+                phrase.requestFocus();
+                android.graphics.Rect visible = new android.graphics.Rect();
+                check(phrase.getGlobalVisibleRect(visible) && visible.height() > 20, "phrase visible");
+                View decor = editor.getWindow().getDecorView();
+                float x = visible.left + visible.width() * 0.5f;
+                float startY = visible.top + visible.height() * 0.8f;
+                float endY = visible.top + visible.height() * 0.2f;
+                long down = SystemClock.uptimeMillis();
+                MotionEvent e0 = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, startY, 0);
+                decor.dispatchTouchEvent(e0);
+                e0.recycle();
+                for (int step = 1; step <= 8; step++) {
+                    float y = startY + (endY - startY) * (step / 8f);
+                    MotionEvent em = MotionEvent.obtain(down, down + step * 16L, MotionEvent.ACTION_MOVE, x, y, 0);
+                    decor.dispatchTouchEvent(em);
+                    em.recycle();
+                }
+                MotionEvent e1 = MotionEvent.obtain(down, down + 150L, MotionEvent.ACTION_UP, x, endY, 0);
+                decor.dispatchTouchEvent(e1);
+                e1.recycle();
+                dragScroll[0] = phrase.getScrollY();
+                phrase.setText(fixture.phrase);
+                editor.findViewById(R.id.rule_any).performClick();
+            });
+            test.waitForIdleSync();
+            check(dragScroll[0] > 0, "phrase drag scroll did not move: " + dragScroll[0]);
+            RuleUiInstrumentation.ui(test, () -> {
                 Button save = editor.getButton(-1);
                 check("저장".equals(save.getText().toString()), "positive label " + save.getText());
                 verifyButton(save);
@@ -68,8 +130,7 @@ final class SafetyChecks {
             List<Rule> current = store.load();
             check(current.size() == before.size() + 1, "direct save count");
             Rule saved = current.get(current.size() - 1);
-            check(store.isPaused() && saved.options.any && saved.options.start == 1320
-                    && saved.options.end == 420 && saved.phrase.equals(fixture.phrase), "save options");
+            check(store.isPaused() && saved.options.any && saved.phrase.equals(fixture.phrase), "save options");
             RuleUiInstrumentation.ui(test, () -> {
                 try { show.invoke(screen, saved, null); }
                 catch (Exception e) { throw new RuntimeException(e); }
@@ -77,11 +138,13 @@ final class SafetyChecks {
             test.waitForIdleSync();
             AlertDialog editDialog = (AlertDialog)RuleUiInstrumentation.field(screen, "addRuleDialog");
             RuleUiInstrumentation.ui(test, () -> {
+                EditText phrase = editDialog.findViewById(R.id.rule_phrase);
+                check(phrase.getMinLines() == 6 && phrase.getMaxLines() == 6, "edit phrase 6 lines");
                 Button save = editDialog.getButton(-1);
                 check("저장".equals(save.getText().toString()), "edit positive label " + save.getText());
                 verifyButton(save);
                 verifyButton(editDialog.getButton(-2));
-                ((android.widget.EditText)editDialog.findViewById(R.id.rule_phrase)).setText("배송;변경");
+                phrase.setText("배송;변경");
                 save.performClick();
             });
             test.waitForIdleSync();

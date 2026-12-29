@@ -92,8 +92,7 @@ public final class Rule {
     }
 
     String description() {
-        return (matchBlank ? "문구 없음" : (exact ? "정확히 " : options.any ? "하나 이상 " : "포함 ") + phrase)
-                + " · " + options.summary();
+        return matchBlank ? "문구 없음" : (exact ? "정확히 " : options.any ? "하나 이상 " : "포함 ") + phrase;
     }
 
     boolean matchesBlankNotification(String sourcePackage, String key) {

@@ -34,9 +34,6 @@
     <item name="access_status" type="id" />
     <item name="rules_unreadable" type="id" />
     <item name="rule_any" type="id" />
-    <item name="rule_schedule" type="id" />
-    <item name="rule_start" type="id" />
-    <item name="rule_end" type="id" />
     <item name="rule_search" type="id" />
     <item name="rule_apply_once" type="id" />
 </resources>
