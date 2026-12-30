@@ -18,6 +18,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.RadioButton;
@@ -145,31 +146,58 @@ final class ModernDialog {
             if (bar == null && neutral.getParent() instanceof ViewGroup) bar = (ViewGroup) neutral.getParent();
         }
         if (bar != null) {
-            bar.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 18));
+            bar.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 12));
+            if (bar instanceof LinearLayout row) {
+                GradientDrawable gap = new GradientDrawable();
+                gap.setColor(Color.TRANSPARENT);
+                gap.setSize(0, dp(context, 8));
+                row.setDividerDrawable(gap);
+                row.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+            }
             if (bar.getParent() instanceof ViewGroup) {
                 ViewGroup outer = (ViewGroup) bar.getParent();
                 outer.setBackgroundColor(Color.TRANSPARENT);
+                // AlertDialog measures its footer first but reserves only the minimum
+                // height. Report all rows on that same pass, even when labels stack.
+                if (outer instanceof ScrollView scroll) {
+                    FrameLayout actions = new FrameLayout(context) {
+                        @Override public int getMinimumHeight() { return getMeasuredHeight(); }
+                    };
+                    scroll.removeView(bar);
+                    actions.addView(bar, new FrameLayout.LayoutParams(-1, -2));
+                    scroll.addView(actions, new FrameLayout.LayoutParams(-1, -2));
+                }
             }
         }
         addButtonSpacing(context, negative, positive);
         addButtonSpacing(context, neutral, negative != null && negative.getVisibility() == View.VISIBLE ? negative : positive);
     }
 
-    private static void styleActionButton(Context context, Button button, boolean primary, boolean destructive) {
-        button.setAllCaps(false);
+    static void sizeAction(TextView button) {
+        Context context = button.getContext();
         button.setSingleLine(false);
         button.setMaxLines(Integer.MAX_VALUE);
         button.setEllipsize(null);
-        button.setMinimumWidth(0);
-        button.setMinWidth(0);
-        button.setTextSize(14);
+        button.setGravity(Gravity.CENTER);
+        button.setMinWidth(dp(context, 104));
+        button.setMinimumWidth(dp(context, 104));
+        button.setMinHeight(dp(context, 56));
+        button.setMinimumHeight(dp(context, 56));
+        button.setTextSize(17);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setMinHeight(dp(context, 44));
-        button.setMinimumHeight(dp(context, 44));
-        button.setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10));
+        button.setPadding(dp(context, 16), dp(context, 10), dp(context, 16), dp(context, 10));
+    }
+
+    private static void styleDialogAction(Context context, Button button) {
+        button.setAllCaps(false);
+        sizeAction(button);
         button.setStateListAnimator(null);
         button.setElevation(0);
         button.setTranslationZ(0);
+    }
+
+    private static void styleActionButton(Context context, Button button, boolean primary, boolean destructive) {
+        styleDialogAction(context, button);
         if (primary) {
             int fill = destructive ? DANGER : BLUE;
             button.setTextColor(Color.WHITE);
@@ -181,15 +209,7 @@ final class ModernDialog {
     }
 
     private static void styleNeutralButton(Context context, Button button) {
-        button.setAllCaps(false);
-        button.setTextSize(14);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setMinHeight(dp(context, 44));
-        button.setMinimumHeight(dp(context, 44));
-        button.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10));
-        button.setStateListAnimator(null);
-        button.setElevation(0);
-        button.setTranslationZ(0);
+        styleDialogAction(context, button);
         button.setTextColor(BLUE_DARK);
         button.setBackground(ripple(context, 0x222563EB, SURFACE_TINT, 12));
     }

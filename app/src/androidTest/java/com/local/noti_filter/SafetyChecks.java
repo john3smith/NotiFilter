@@ -45,7 +45,63 @@ final class SafetyChecks {
             check(b.getLayout().getEllipsisCount(i) == 0, "truncated " + b.getText());
     }
 
+    private static void verifyAction(Button action) {
+        verifyButton(action);
+        android.graphics.Rect visible = new android.graphics.Rect();
+        check(action.getWidth() >= ModernDialog.dp(action.getContext(), 104)
+                && action.getHeight() >= ModernDialog.dp(action.getContext(), 56)
+                && action.isClickable(), "small action " + action.getText());
+        check(action.getLocalVisibleRect(visible) && visible.width() == action.getWidth()
+                && visible.height() == action.getHeight(), "clipped action " + action.getText()
+                + " " + visible + " of " + action.getWidth() + "x" + action.getHeight());
+    }
+
+    private static void checkDialogActions(Instrumentation test, MainActivity screen) throws Exception {
+        Button open = (Button)RuleUiInstrumentation.field(screen, "activeNotificationsButton");
+        RuleUiInstrumentation.ui(test, open::performClick);
+        test.waitForIdleSync();
+        AlertDialog active = (AlertDialog)RuleUiInstrumentation.field(screen, "activeNotificationsDialog");
+        Button refresh = active.getButton(AlertDialog.BUTTON_POSITIVE);
+        long until = SystemClock.uptimeMillis() + 3000;
+        while (!refresh.isEnabled() && SystemClock.uptimeMillis() < until) {
+            SystemClock.sleep(30);
+            test.waitForIdleSync();
+        }
+        RuleUiInstrumentation.ui(test, () -> {
+            verifyAction(refresh);
+            verifyAction(active.getButton(AlertDialog.BUTTON_NEGATIVE));
+            refresh.performClick();
+            check(active.isShowing() && !refresh.isEnabled(), "refresh did not start");
+            active.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        });
+        test.waitForIdleSync();
+        check(!active.isShowing(), "close ignored");
+        // Exercise a full message panel so stacked actions cannot borrow unused space.
+        for (String label : new String[]{"확인", "문구 없이 저장"}) {
+            AlertDialog[] current = new AlertDialog[1];
+            boolean confirm = label.equals("확인");
+            RuleUiInstrumentation.ui(test, () -> {
+                AlertDialog.Builder builder = ModernDialog.builder(screen, "안내", null)
+                        .setView(ModernDialog.messageBody(screen, String.join("\n", Collections.nCopies(60, "긴 문구"))))
+                        .setPositiveButton(label, null);
+                if (!confirm) builder.setNegativeButton("취소", null);
+                current[0] = builder.create();
+                ModernDialog.show(current[0], !confirm);
+            });
+            test.waitForIdleSync();
+            RuleUiInstrumentation.ui(test, () -> {
+                Button dismiss = current[0].getButton(confirm ? AlertDialog.BUTTON_POSITIVE : AlertDialog.BUTTON_NEGATIVE);
+                if (!confirm) verifyAction(current[0].getButton(AlertDialog.BUTTON_POSITIVE));
+                verifyAction(dismiss);
+                dismiss.performClick();
+            });
+            test.waitForIdleSync();
+            check(!current[0].isShowing(), "dismiss ignored");
+        }
+    }
+
     static void run(Instrumentation test, MainActivity screen) throws Exception {
+        checkDialogActions(test, screen);
         RuleStore store = new RuleStore(screen);
         List<Rule> before = store.load();
         SharedPreferences prefs = RuleBackupJob.prefs(screen);
@@ -121,7 +177,7 @@ final class SafetyChecks {
                 Button save = editor.getButton(-1);
                 check("저장".equals(save.getText().toString()), "positive label " + save.getText());
                 verifyButton(save);
-                verifyButton(editor.getButton(-2));
+                verifyAction(editor.getButton(-2));
                 save.performClick();
             });
             test.waitForIdleSync();
