@@ -954,7 +954,7 @@ public final class MainActivity extends Activity {
         cancel.setTextColor(INK);
         cancel.setBackground(ModernDialog.outlinedRipple(this, 0x182563EB, Color.WHITE, 0xFFBAC9DF, 1, 12));
         for (Button action : new Button[]{delete, cancel}) {
-            action.setPadding(dp(6), dp(12), dp(6), dp(12));
+            ModernDialog.sizeAction(action);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
             if (action == cancel) params.leftMargin = dp(16);
             actions.addView(action, params);
@@ -1386,16 +1386,17 @@ public final class MainActivity extends Activity {
                 "선택한 알림과 전체 내용이 정확히 일치할 때만 제거합니다.");
         exactCheck.setOnCheckedChangeListener((buttonView, isChecked) ->
                 ModernDialog.updateOptionCard(this, exactCard, exactCheck));
-        content.addView(exactCard, new LinearLayout.LayoutParams(-1, -2));
-
         TextView status = text("현재 알림 확인 중…", 13, ModernDialog.MUTED, false);
         status.setId(R.id.active_notification_status);
         status.setPadding(dp(4), dp(10), dp(4), dp(10));
-        content.addView(status, new LinearLayout.LayoutParams(-1, -2));
 
         ListView list = new ListView(this);
         list.setId(R.id.active_notification_list);
         ModernDialog.styleListView(this, list, 8);
+        // Large type can fill the panel. Keep the options and status scrollable
+        // with the results, leaving the two dialog actions fixed.
+        list.addHeaderView(exactCard, null, false);
+        list.addHeaderView(status, null, false);
         content.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         List<FilterService.ActiveNotification> items = new ArrayList<>();
         BaseAdapter adapter = new BaseAdapter() {
@@ -1457,7 +1458,7 @@ public final class MainActivity extends Activity {
         });
         Runnable refresh = () -> {
             final int request = ++activeNotificationsRequest;
-            items.clear(); adapter.notifyDataSetChanged(); list.setEnabled(false);
+            items.clear(); adapter.notifyDataSetChanged(); list.setSelection(0);
             status.setText("현재 알림 확인 중…");
             status.setOnClickListener(null);
             Button refreshBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -1479,7 +1480,7 @@ public final class MainActivity extends Activity {
                             startActivity(new Intent(this, SettingsActivity.class));
                         });
                     } else {
-                        items.addAll(snapshot); adapter.notifyDataSetChanged(); list.setEnabled(true);
+                        items.addAll(snapshot); adapter.notifyDataSetChanged();
                         status.setText(items.isEmpty() ? "읽을 수 있는 알림이 없습니다. 보안폴더 알림이 없다면 보안폴더의 알림 설정을 확인해 주세요."
                                 : "알림을 선택해 저장하면 현재 알림에 1회 적용합니다. 일시정지 중에는 직접 선택해야 한 번 적용됩니다.");
                     }
@@ -1487,9 +1488,10 @@ public final class MainActivity extends Activity {
             });
         };
         list.setOnItemClickListener((parent, view, position, id) -> {
+            int index = position - list.getHeaderViewsCount();
             if (activeNotificationsDialog != dialog || !dialog.isShowing() || !list.isEnabled()
-                    || position < 0 || position >= items.size()) return;
-            FilterService.ActiveNotification item = items.get(position);
+                    || index < 0 || index >= items.size()) return;
+            FilterService.ActiveNotification item = items.get(index);
             list.setEnabled(false);
             selectedItem[0] = item;
             boolean hasText = item.hasText();
@@ -1586,9 +1588,9 @@ public final class MainActivity extends Activity {
         search.setMinHeight(dp(50));
         layout.addView(search, new LinearLayout.LayoutParams(-1, -2));
         pickerSearch=search;
-        pickerStatus=text("",12,ModernDialog.BLUE_DARK,true);
+        pickerStatus=text("",17,ModernDialog.BLUE_DARK,true);
         pickerStatus.setId(R.id.app_load_status);
-        pickerStatus.setPadding(dp(12),dp(7),dp(12),dp(7));
+        ModernDialog.sizeAction(pickerStatus);
         pickerStatus.setBackground(ModernDialog.ripple(this, 0x222563EB, ModernDialog.SURFACE_TINT, 10));
         pickerStatus.setOnClickListener(v->catalog.refresh());
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-2, -2);

@@ -43,6 +43,7 @@ public final class HistoryActivity extends Activity {
         TextView title = label("알림 처리 이력", 24, true);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         Button refresh = actionButton("새로고침", false, false);
+        ModernDialog.sizeAction(refresh);
         header.addView(refresh, new LinearLayout.LayoutParams(-2, -2)); root.addView(header);
         refresh.setOnClickListener(v -> refresh());
         status = label("불러오는 중…", 13, false);

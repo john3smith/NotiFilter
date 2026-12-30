@@ -410,6 +410,7 @@ public final class SettingsActivity extends Activity {
         cancel.setTextColor(ModernDialog.BODY);
         cancel.setBackground(ModernDialog.ripple(this, 0x1A1E293B, ModernDialog.SURFACE_DISABLED, 12));
         for (Button action : new Button[] {consent, privacy, cancel}) {
+            ModernDialog.sizeAction(action);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.topMargin = dp(10); content.addView(action, params);
         }
